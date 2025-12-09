@@ -1,0 +1,49 @@
+version: "3.9"
+
+services:
+  neo4j:
+    image: neo4j:5.16
+    container_name: financial-graphrag-neo4j
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-financial_sentiment_2024}
+      - NEO4J_dbms_memory_heap_initial__size=1G
+      - NEO4J_dbms_memory_heap_max__size=2G
+      - NEO4J_dbms_memory_pagecache_size=512M
+      - NEO4J_PLUGINS=["apoc"]
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_import:/var/lib/neo4j/import
+    networks:
+      - graphrag
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: financial-graphrag-ollama
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    networks:
+      - graphrag
+
+networks:
+  graphrag:
+    driver: bridge
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_import:
+  ollama:

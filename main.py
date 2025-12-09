@@ -1,0 +1,117 @@
+"""
+Financial Sentiment GraphRAG - Punto de entrada principal
+"""
+
+import sys
+from pathlib import Path
+
+# Añadir src al path
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+
+import click
+from rich.console import Console
+from rich.panel import Panel
+
+console = Console()
+
+@click.group()
+@click.version_option(version="0.1.0")
+def cli():
+    """
+    Financial Sentiment GraphRAG
+    
+    Sistema de análisis de sentimiento financiero basado en GraphRAG.
+    """
+    pass
+
+@cli.command()
+@click.option('--ticker', '-t', help='Símbolo de la empresa (ej: AAPL)')
+@click.option('--days', '-d', default=7, help='Días de histórico a analizar')
+def analyze(ticker: str, days: int):
+    """Analiza el sentimiento de una empresa específica."""
+    console.print(Panel(
+        f"[bold cyan]Análisis de Sentimiento[/bold cyan]\n\n"
+        f"Empresa: {ticker}\n"
+        f"Período: {days} días",
+        title="🔍 Análisis"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+@cli.command()
+def daily_report():
+    """Genera el informe diario del S&P500."""
+    console.print(Panel(
+        "[bold green]Generando informe diario del S&P500...[/bold green]",
+        title="📊 Informe Diario"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+@cli.command()
+def interactive():
+    """Inicia el modo interactivo (chat)."""
+    console.print(Panel(
+        "[bold magenta]Modo Interactivo[/bold magenta]\n\n"
+        "Realiza consultas en lenguaje natural sobre sentimiento financiero.",
+        title="💬 Chat Interactivo"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+@cli.command()
+@click.option('--action', type=click.Choice(['start', 'stop', 'status']), 
+              default='start', help='Acción del scheduler')
+def scheduler(action: str):
+    """Gestiona el scheduler de tareas automáticas."""
+    console.print(Panel(
+        f"[bold blue]Scheduler: {action}[/bold blue]",
+        title="⏰ Scheduler"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+@cli.command()
+def setup():
+    """Ejecuta la configuración inicial del sistema."""
+    console.print(Panel(
+        "[bold yellow]Configuración Inicial[/bold yellow]",
+        title="⚙️ Setup"
+    ))
+    
+    import subprocess
+    try:
+        subprocess.run([sys.executable, "scripts/setup_initial.py"], check=True)
+    except subprocess.CalledProcessError:
+        console.print("[red]Error en la configuración inicial[/red]")
+        sys.exit(1)
+
+@cli.command()
+@click.option('--service', type=click.Choice(['neo4j', 'ollama', 'all']), 
+              default='all', help='Servicio a verificar')
+def health(service: str):
+    """Verifica el estado de los servicios."""
+    console.print(Panel(
+        f"[bold cyan]Verificando servicios: {service}[/bold cyan]",
+        title="🏥 Health Check"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+@cli.command()
+def evaluate():
+    """Evalúa el modelo con datasets de prueba."""
+    console.print(Panel(
+        "[bold purple]Evaluación del Modelo[/bold purple]",
+        title="📈 Evaluación"
+    ))
+    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+def main():
+    """Función principal."""
+    try:
+        cli()
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Operación cancelada por el usuario[/yellow]")
+        sys.exit(0)
+    except Exception as e:
+        console.print(f"[red]Error: {e}[/red]")
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()

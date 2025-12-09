@@ -42,7 +42,7 @@ Usuario → CLI/Reports → Scheduler → LLM (Ollama) → Neo4j Graph
 
 ### 1. Clonar repositorio
 ```bash
-git clone https://github.com/tu-usuario/financial-sentiment-graphrag.git
+git clone https://github.com/jminac00/financial-sentiment-graphrag.git
 cd financial-sentiment-graphrag
 ```
 
@@ -182,7 +182,7 @@ El sistema usa caché automático. Verifica logs en `logs/app.log`
 ## 📚 Documentación
 
 - [Guía de Arquitectura](docs/architecture.md)
-- [Guía de Setup Detallada](docs/setup.md)
+- [Guía de Setup Detallada](docs/setup_guide.md)
 - [Guía de Usuario](docs/user_guide.md)
 
 ## 🤝 Contribución

@@ -1,0 +1,415 @@
+"""
+Gestor de conexión y operaciones con Neo4j.
+"""
+
+import uuid
+from datetime import datetime
+from typing import List, Dict, Optional, Any
+from neo4j import GraphDatabase, Driver, Session
+from src.config.settings import settings
+from src.graph.schema import CONSTRAINTS, CypherQueries
+from src.utils.logger import setup_logger
+
+logger = setup_logger(__name__)
+
+
+class Neo4jManager:
+    """Gestor de operaciones con Neo4j"""
+    
+    def __init__(
+        self,
+        uri: str = None,
+        user: str = None,
+        password: str = None,
+        database: str = None
+    ):
+        """
+        Inicializa la conexión con Neo4j.
+        
+        Args:
+            uri: URI de Neo4j (usa settings si no se especifica)
+            user: Usuario (usa settings si no se especifica)
+            password: Contraseña (usa settings si no se especifica)
+            database: Base de datos (usa settings si no se especifica)
+        """
+        self.uri = uri or settings.NEO4J_URI
+        self.user = user or settings.NEO4J_USER
+        self.password = password or settings.NEO4J_PASSWORD
+        self.database = database or settings.NEO4J_DATABASE
+        
+        self.driver: Optional[Driver] = None
+        self._connect()
+    
+    def _connect(self):
+        """Establece la conexión con Neo4j"""
+        try:
+            self.driver = GraphDatabase.driver(
+                self.uri,
+                auth=(self.user, self.password)
+            )
+            
+            # Verificar conexión
+            self.driver.verify_connectivity()
+            logger.info(f"✓ Conectado a Neo4j en {self.uri}")
+            
+        except Exception as e:
+            logger.error(f"✗ Error conectando a Neo4j: {e}")
+            raise
+    
+    def close(self):
+        """Cierra la conexión"""
+        if self.driver:
+            self.driver.close()
+            logger.info("Conexión a Neo4j cerrada")
+    
+    def create_constraints(self):
+        """Crea los constraints e índices del schema"""
+        logger.info("Creando constraints e índices...")
+        
+        with self.driver.session(database=self.database) as session:
+            for constraint in CONSTRAINTS:
+                try:
+                    session.run(constraint)
+                    logger.debug(f"Constraint creado: {constraint[:50]}...")
+                except Exception as e:
+                    logger.warning(f"Error creando constraint: {e}")
+        
+        logger.info("✓ Constraints e índices configurados")
+    
+    def execute_query(
+        self,
+        query: str,
+        parameters: Dict = None
+    ) -> List[Dict]:
+        """
+        Ejecuta una query de lectura.
+        
+        Args:
+            query: Query Cypher
+            parameters: Parámetros de la query
+            
+        Returns:
+            Lista de resultados
+        """
+        parameters = parameters or {}
+        
+        with self.driver.session(database=self.database) as session:
+            result = session.run(query, parameters)
+            return [record.data() for record in result]
+    
+    def execute_write(
+        self,
+        query: str,
+        parameters: Dict = None
+    ) -> List[Dict]:
+        """
+        Ejecuta una query de escritura.
+        
+        Args:
+            query: Query Cypher
+            parameters: Parámetros de la query
+            
+        Returns:
+            Lista de resultados
+        """
+        parameters = parameters or {}
+        
+        with self.driver.session(database=self.database) as session:
+            result = session.write_transaction(
+                lambda tx: list(tx.run(query, parameters))
+            )
+            return [record.data() for record in result]
+    
+    # ===== OPERACIONES CON NOTICIAS =====
+    
+    def create_news(
+        self,
+        text: str,
+        sentiment: str,
+        sentiment_score: float,
+        source: str = "initial_dataset"
+    ) -> str:
+        """
+        Crea un nodo de noticia.
+        
+        Args:
+            text: Texto de la noticia
+            sentiment: Sentimiento ('positive', 'negative', 'neutral')
+            sentiment_score: Score de -1 a 1
+            source: Fuente de la noticia
+            
+        Returns:
+            ID del nodo creado
+        """
+        news_id = str(uuid.uuid4())
+        
+        parameters = {
+            "id": news_id,
+            "text": text,
+            "sentiment": sentiment,
+            "sentiment_score": sentiment_score,
+            "source": source,
+            "processed_date": datetime.now().isoformat()
+        }
+        
+        self.execute_write(CypherQueries.CREATE_NEWS, parameters)
+        logger.debug(f"Noticia creada: {news_id}")
+        
+        return news_id
+    
+    def get_news_by_id(self, news_id: str) -> Optional[Dict]:
+        """Obtiene una noticia por ID"""
+        result = self.execute_query(
+            CypherQueries.GET_NEWS_BY_ID,
+            {"news_id": news_id}
+        )
+        return result[0].get("n") if result else None
+    
+    # ===== OPERACIONES CON EMPRESAS =====
+    
+    def create_company(
+        self,
+        ticker: str,
+        name: str,
+        sector: Optional[str] = None
+    ) -> Dict:
+        """
+        Crea o actualiza una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa (ej: AAPL)
+            name: Nombre de la empresa
+            sector: Sector (opcional)
+            
+        Returns:
+            Diccionario con datos de la empresa
+        """
+        parameters = {
+            "ticker": ticker.upper(),
+            "name": name,
+            "sector": sector
+        }
+        
+        result = self.execute_write(CypherQueries.CREATE_COMPANY, parameters)
+        logger.debug(f"Empresa creada/actualizada: {ticker}")
+        
+        return result[0].get("c") if result else {}
+    
+    def get_company_by_ticker(self, ticker: str) -> Optional[Dict]:
+        """Obtiene una empresa por ticker"""
+        result = self.execute_query(
+            CypherQueries.GET_COMPANY_BY_TICKER,
+            {"ticker": ticker.upper()}
+        )
+        return result[0].get("c") if result else None
+    
+    # ===== OPERACIONES CON EVENTOS =====
+    
+    def create_event(
+        self,
+        event_type: str,
+        description: str
+    ) -> str:
+        """
+        Crea un evento.
+        
+        Args:
+            event_type: Tipo de evento
+            description: Descripción
+            
+        Returns:
+            ID del evento
+        """
+        event_id = str(uuid.uuid4())
+        
+        parameters = {
+            "id": event_id,
+            "type": event_type,
+            "description": description
+        }
+        
+        self.execute_write(CypherQueries.CREATE_EVENT, parameters)
+        logger.debug(f"Evento creado: {event_id}")
+        
+        return event_id
+    
+    # ===== OPERACIONES CON RELACIONES =====
+    
+    def link_news_to_company(
+        self,
+        news_id: str,
+        company_ticker: str,
+        context: str = ""
+    ):
+        """
+        Crea una relación MENTIONS entre noticia y empresa.
+        
+        Args:
+            news_id: ID de la noticia
+            company_ticker: Ticker de la empresa
+            context: Contexto de la mención
+        """
+        parameters = {
+            "news_id": news_id,
+            "company_ticker": company_ticker.upper(),
+            "context": context
+        }
+        
+        self.execute_write(CypherQueries.LINK_NEWS_TO_COMPANY, parameters)
+        logger.debug(f"Noticia {news_id} vinculada a {company_ticker}")
+    
+    def link_news_to_event(self, news_id: str, event_id: str):
+        """Crea una relación DESCRIBES entre noticia y evento"""
+        parameters = {
+            "news_id": news_id,
+            "event_id": event_id
+        }
+        
+        self.execute_write(CypherQueries.LINK_NEWS_TO_EVENT, parameters)
+        logger.debug(f"Noticia {news_id} vinculada a evento {event_id}")
+    
+    def link_event_to_company(
+        self,
+        event_id: str,
+        company_ticker: str,
+        impact: str = "neutral"
+    ):
+        """Crea una relación AFFECTS entre evento y empresa"""
+        parameters = {
+            "event_id": event_id,
+            "company_ticker": company_ticker.upper(),
+            "impact": impact
+        }
+        
+        self.execute_write(CypherQueries.LINK_EVENT_TO_COMPANY, parameters)
+    
+    # ===== QUERIES DE ANÁLISIS =====
+    
+    def get_company_news(
+        self,
+        ticker: str,
+        limit: int = 10
+    ) -> List[Dict]:
+        """
+        Obtiene noticias de una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa
+            limit: Número máximo de noticias
+            
+        Returns:
+            Lista de noticias
+        """
+        result = self.execute_query(
+            CypherQueries.GET_NEWS_BY_COMPANY,
+            {"ticker": ticker.upper(), "limit": limit}
+        )
+        return [r.get("n") for r in result]
+    
+    def get_company_sentiment_history(
+        self,
+        ticker: str,
+        limit: int = 50
+    ) -> List[Dict]:
+        """
+        Obtiene el histórico de sentimientos de una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa
+            limit: Número de registros
+            
+        Returns:
+            Lista con histórico de sentimientos
+        """
+        return self.execute_query(
+            CypherQueries.GET_COMPANY_SENTIMENT_HISTORY,
+            {"ticker": ticker.upper(), "limit": limit}
+        )
+    
+    def get_company_avg_sentiment(self, ticker: str) -> Optional[Dict]:
+        """Obtiene el sentimiento promedio de una empresa"""
+        result = self.execute_query(
+            CypherQueries.COMPANY_AVERAGE_SENTIMENT,
+            {"ticker": ticker.upper()}
+        )
+        return result[0] if result else None
+    
+    def get_top_positive_companies(self, limit: int = 10) -> List[Dict]:
+        """Obtiene las empresas con mejor sentimiento"""
+        return self.execute_query(
+            CypherQueries.TOP_POSITIVE_COMPANIES,
+            {"limit": limit}
+        )
+    
+    def get_top_negative_companies(self, limit: int = 10) -> List[Dict]:
+        """Obtiene las empresas con peor sentimiento"""
+        return self.execute_query(
+            CypherQueries.TOP_NEGATIVE_COMPANIES,
+            {"limit": limit}
+        )
+    
+    # ===== ESTADÍSTICAS =====
+    
+    def get_stats(self) -> Dict:
+        """
+        Obtiene estadísticas del grafo.
+        
+        Returns:
+            Diccionario con estadísticas
+        """
+        stats = {}
+        
+        # Total de noticias
+        result = self.execute_query(CypherQueries.COUNT_ALL_NEWS)
+        stats['total_news'] = result[0]['total'] if result else 0
+        
+        # Total de empresas
+        result = self.execute_query(CypherQueries.COUNT_ALL_COMPANIES)
+        stats['total_companies'] = result[0]['total'] if result else 0
+        
+        # Distribución de sentimientos
+        result = self.execute_query(CypherQueries.SENTIMENT_DISTRIBUTION)
+        stats['sentiment_distribution'] = {
+            r['sentiment']: r['count'] for r in result
+        }
+        
+        # Top empresas mencionadas
+        result = self.execute_query(
+            CypherQueries.TOP_MENTIONED_COMPANIES,
+            {"limit": 10}
+        )
+        stats['top_companies'] = result
+        
+        return stats
+    
+    def print_stats(self):
+        """Imprime estadísticas del grafo"""
+        stats = self.get_stats()
+        
+        logger.info("\n" + "="*60)
+        logger.info("ESTADÍSTICAS DEL GRAFO")
+        logger.info("="*60)
+        logger.info(f"Total de noticias: {stats['total_news']}")
+        logger.info(f"Total de empresas: {stats['total_companies']}")
+        logger.info(f"\nDistribución de sentimientos:")
+        for sentiment, count in stats['sentiment_distribution'].items():
+            percentage = (count / stats['total_news']) * 100 if stats['total_news'] > 0 else 0
+            logger.info(f"  {sentiment}: {count} ({percentage:.1f}%)")
+        
+        if stats['top_companies']:
+            logger.info(f"\nTop 5 empresas más mencionadas:")
+            for i, company in enumerate(stats['top_companies'][:5], 1):
+                logger.info(f"  {i}. {company['ticker']} ({company.get('name', 'N/A')}): {company['mentions']} menciones")
+        logger.info("="*60 + "\n")
+    
+    # ===== UTILIDADES =====
+    
+    def clear_database(self):
+        """CUIDADO: Elimina todos los nodos y relaciones"""
+        logger.warning("⚠️  ELIMINANDO TODA LA BASE DE DATOS...")
+        self.execute_write(CypherQueries.DELETE_ALL)
+        logger.info("✓ Base de datos limpiada")
+
+
+# Instancia global
+neo4j_manager = Neo4jManager()

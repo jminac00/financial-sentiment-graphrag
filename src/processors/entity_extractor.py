@@ -1,0 +1,318 @@
+"""
+Extractor de entidades de noticias financieras usando LLM.
+"""
+
+from typing import Dict, List, Optional
+import re
+from src.llm.ollama_client import ollama_client
+from src.utils.logger import setup_logger
+
+logger = setup_logger(__name__)
+
+
+class EntityExtractor:
+    """Extrae entidades de textos financieros usando LLM"""
+    
+    def __init__(self):
+        """Inicializa el extractor"""
+        self.ollama = ollama_client
+    
+    def extract(self, text: str) -> Dict:
+        """
+        Extrae entidades de un texto.
+        
+        Args:
+            text: Texto financiero
+            
+        Returns:
+            Diccionario con entidades extraídas
+        """
+        logger.info("Extrayendo entidades...")
+        
+        try:
+            entities = self.ollama.extract_entities(text)
+            
+            # Validar y limpiar entidades
+            entities = self._validate_entities(entities)
+            # Filtrar empresas no presentes en el texto
+            entities["companies"] = self._filter_companies_in_text(
+                entities.get("companies", []),
+                text
+            )
+            
+            logger.info(f"Entidades extraídas: "
+                       f"{len(entities.get('companies', []))} empresas, "
+                       f"{len(entities.get('events', []))} eventos, "
+                       f"{len(entities.get('people', []))} personas")
+            
+            return entities
+            
+        except Exception as e:
+            logger.error(f"Error extrayendo entidades: {e}")
+            return self._empty_entities()
+    
+    def _validate_entities(self, entities: Dict) -> Dict:
+        """
+        Valida y limpia las entidades extraídas.
+        
+        Args:
+            entities: Diccionario de entidades
+            
+        Returns:
+            Diccionario validado
+        """
+        # Asegurar que existan todas las claves
+        validated = {
+            "companies": entities.get("companies", []),
+            "events": entities.get("events", []),
+            "people": entities.get("people", []),
+            "products": entities.get("products", [])
+        }
+        
+        # Limpiar empresas (normalizar tickers)
+        if validated["companies"]:
+            validated["companies"] = self._normalize_companies(validated["companies"])
+        
+        # Validar eventos
+        if validated["events"]:
+            validated["events"] = self._validate_events(validated["events"])
+        
+        return validated
+    
+    def _normalize_companies(self, companies: List[Dict]) -> List[Dict]:
+        """
+        Normaliza información de empresas.
+        
+        Args:
+            companies: Lista de empresas
+            
+        Returns:
+            Lista normalizada
+        """
+        normalized = []
+        
+        for company in companies:
+            # Asegurar estructura
+            if isinstance(company, str):
+                company = {"name": company, "ticker": ""}
+            
+            # Normalizar ticker (uppercase, sin espacios)
+            ticker = company.get("ticker", "").upper().strip()
+            name = company.get("name", "").strip()
+            
+            # Mantener empresa si hay nombre o ticker
+            if name or ticker:
+                normalized.append({
+                    "name": name or ticker,
+                    "ticker": ticker
+                })
+        
+        return normalized
+    
+    def _validate_events(self, events: List[Dict]) -> List[Dict]:
+        """
+        Valida eventos extraídos.
+        
+        Args:
+            events: Lista de eventos
+            
+        Returns:
+            Lista validada
+        """
+        valid_event_types = [
+            "earnings", "merger", "acquisition", "product_launch",
+            "layoff", "expansion", "partnership", "lawsuit",
+            "bankruptcy", "dividend", "stock_split", "leadership_change"
+        ]
+        
+        validated = []
+        
+        for event in events:
+            # Asegurar estructura
+            if isinstance(event, str):
+                event = {"type": "general", "description": event}
+            
+            event_type = event.get("type", "general").lower()
+            
+            # Validar tipo de evento
+            if event_type not in valid_event_types:
+                event_type = "general"
+            
+            description = event.get("description", "").strip()
+            
+            if description:  # Solo agregar si hay descripción
+                validated.append({
+                    "type": event_type,
+                    "description": description
+                })
+        
+        return validated
+
+    def _filter_companies_in_text(self, companies: List[Dict], text: str) -> List[Dict]:
+        """
+        Filtra empresas que no aparecen en el texto por nombre o ticker.
+        """
+        if not companies:
+            return []
+
+        text_lower = text.lower()
+        text_normalized = self._normalize_company_name(text_lower)
+        filtered = []
+
+        for company in companies:
+            name = company.get("name", "").strip()
+            ticker = company.get("ticker", "").strip()
+
+            name_in_text = False
+            if name:
+                name_lower = name.lower()
+                name_in_text = name_lower in text_lower
+                if not name_in_text:
+                    name_normalized = self._normalize_company_name(name_lower)
+                    name_in_text = bool(name_normalized) and name_normalized in text_normalized
+            ticker_in_text = False
+
+            if ticker:
+                ticker_pattern = r"\b" + re.escape(ticker.lower()) + r"\b"
+                ticker_in_text = re.search(ticker_pattern, text_lower) is not None
+
+            if name_in_text or ticker_in_text:
+                filtered.append(company)
+
+        return filtered
+
+    def _normalize_company_name(self, name: str) -> str:
+        """
+        Normaliza nombres eliminando sufijos y puntuacion para comparar variantes.
+        """
+        suffixes = [
+            "inc", "incorporated", "corp", "corporation", "co", "company",
+            "ltd", "limited", "plc", "llc", "s.a", "s.a.", "sa", "sarl"
+        ]
+        normalized = name.lower()
+        normalized = re.sub(r"[^\w\s]", " ", normalized)
+        normalized = re.sub(r"\s+", " ", normalized).strip()
+
+        parts = [p for p in normalized.split(" ") if p and p not in suffixes]
+        return " ".join(parts).strip()
+    
+    def _empty_entities(self) -> Dict:
+        """
+        Retorna estructura vacía de entidades.
+        
+        Returns:
+            Diccionario vacío
+        """
+        return {
+            "companies": [],
+            "events": [],
+            "people": [],
+            "products": []
+        }
+    
+    def extract_and_analyze(self, text: str, sentiment: str) -> Dict:
+        """
+        Extrae entidades y las combina con el sentimiento.
+        
+        Args:
+            text: Texto de la noticia
+            sentiment: Sentimiento clasificado
+            
+        Returns:
+            Diccionario completo con entidades y sentimiento
+        """
+        logger.info("Extrayendo entidades y analizando...")
+        
+        # Extraer entidades
+        entities = self.extract(text)
+        
+        # Normalizar sentimiento
+        sentiment_normalized = self._normalize_sentiment(sentiment)
+        
+        # Calcular score
+        sentiment_score = self._sentiment_to_score(sentiment_normalized)
+        
+        # Combinar todo
+        result = {
+            "text": text,
+            "sentiment": sentiment_normalized,
+            "sentiment_score": sentiment_score,
+            "entities": entities
+        }
+        
+        return result
+    
+    def _normalize_sentiment(self, sentiment: str) -> str:
+        """
+        Normaliza el sentimiento a formato estándar.
+        
+        Args:
+            sentiment: Sentimiento original
+            
+        Returns:
+            'positive', 'negative', 'neutral'
+        """
+        sentiment = sentiment.lower().strip()
+        
+        if any(word in sentiment for word in ['positive', 'bullish', 'pos']):
+            return 'positive'
+        elif any(word in sentiment for word in ['negative', 'bearish', 'neg']):
+            return 'negative'
+        else:
+            return 'neutral'
+    
+    def _sentiment_to_score(self, sentiment: str) -> float:
+        """
+        Convierte sentimiento a score numérico.
+        
+        Args:
+            sentiment: 'positive', 'negative', 'neutral'
+            
+        Returns:
+            Score de -1 a 1
+        """
+        score_map = {
+            'positive': 0.8,
+            'negative': -0.8,
+            'neutral': 0.0
+        }
+        return score_map.get(sentiment, 0.0)
+    
+    def batch_extract(self, texts: List[str], sentiments: List[str]) -> List[Dict]:
+        """
+        Extrae entidades de múltiples textos.
+        
+        Args:
+            texts: Lista de textos
+            sentiments: Lista de sentimientos correspondientes
+            
+        Returns:
+            Lista de resultados
+        """
+        logger.info(f"Procesando batch de {len(texts)} textos...")
+        
+        results = []
+        
+        for i, (text, sentiment) in enumerate(zip(texts, sentiments)):
+            logger.info(f"Procesando texto {i+1}/{len(texts)}")
+            
+            try:
+                result = self.extract_and_analyze(text, sentiment)
+                results.append(result)
+            except Exception as e:
+                logger.error(f"Error procesando texto {i+1}: {e}")
+                # Agregar resultado vacío para mantener el orden
+                results.append({
+                    "text": text,
+                    "sentiment": self._normalize_sentiment(sentiment),
+                    "sentiment_score": self._sentiment_to_score(sentiment),
+                    "entities": self._empty_entities(),
+                    "error": str(e)
+                })
+        
+        logger.info(f"Batch completado: {len(results)} textos procesados")
+        return results
+
+
+# Instancia global
+entity_extractor = EntityExtractor()

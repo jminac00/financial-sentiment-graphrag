@@ -215,6 +215,9 @@ class DatasetProcessor:
         self.loader.preview(n=3)
         
         # Obtener total a procesar
+        if self.loader.df is None:
+            logger.error("No se pudo cargar el dataset")
+            sys.exit(1)
         total_news = len(self.loader.df)
         if limit:
             total_news = min(total_news, limit)

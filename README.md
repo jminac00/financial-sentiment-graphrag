@@ -74,6 +74,11 @@ python scripts/setup_initial.py
 python scripts/download_models.py
 ```
 
+### 7. Descargar dataset inicial
+Descargar el dataset aquí: [Dataset Inicial](https://www.kaggle.com/datasets/sbhatti/financial-sentiment-analysis/data)
+
+Se debe guardar en .\data\initial_data.csv (con ese nombre en concreto)
+
 ## 📖 Uso
 
 ### Análisis Manual

@@ -37,6 +37,7 @@ services:
       - ollama:/root/.ollama
     networks:
       - graphrag
+    mem_limit: 6g
 
 networks:
   graphrag:

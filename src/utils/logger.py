@@ -22,8 +22,13 @@ class ColoredFormatter(logging.Formatter):
     RESET = '\033[0m'
     
     def format(self, record):
-        log_color = self.COLORS.get(record.levelname, self.RESET)
-        record.levelname = f"{log_color}{record.levelname}{self.RESET}"
+        # Intentar aplicar colores, si falla (Windows), usar sin colores
+        try:
+            log_color = self.COLORS.get(record.levelname, self.RESET)
+            record.levelname = f"{log_color}{record.levelname}{self.RESET}"
+        except:
+            pass  # Si falla, usar sin colores
+        
         return super().format(record)
 
 
@@ -60,6 +65,16 @@ def setup_logger(
     # Handler para consola (con colores)
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.DEBUG)
+    # En Windows, intentar usar UTF-8
+    try:
+        if sys.platform == 'win32':
+            # Reconfigurar stdout para UTF-8 (llamar solo si existe)
+            reconfig = getattr(sys.stdout, "reconfigure", None)
+            if reconfig is not None:
+                reconfig(encoding="utf-8")
+    except:
+        pass  # Si falla, continuar con encoding por defecto
+    
     console_formatter = ColoredFormatter(log_format, datefmt=date_format)
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
@@ -68,7 +83,7 @@ def setup_logger(
     file_path = log_file or settings.LOG_FILE
     file_path.parent.mkdir(parents=True, exist_ok=True)
     
-    file_handler = logging.FileHandler(file_path)
+    file_handler = logging.FileHandler(file_path, encoding='utf-8')
     file_handler.setLevel(logging.DEBUG)
     file_formatter = logging.Formatter(log_format, datefmt=date_format)
     file_handler.setFormatter(file_formatter)

@@ -96,14 +96,35 @@ class EntityExtractor:
             if isinstance(company, str):
                 company = {"name": company, "ticker": ""}
             
-            # Normalizar ticker (uppercase, sin espacios)
-            ticker = company.get("ticker", "").upper().strip()
-            name = company.get("name", "").strip()
+            # Obtener valores
+            ticker = company.get("ticker", "")
+            name = company.get("name", "")
             
-            # Mantener empresa si hay nombre o ticker
-            if name or ticker:
+            # Si no hay ni ticker ni nombre, skip
+            if not ticker and not name:
+                continue
+            
+            # Normalizar ticker
+            if ticker:
+                # Quitar $ y otros símbolos
+                ticker = ticker.replace("$", "").replace("#", "").strip()
+                # Solo letras, números, puntos y guiones
+                ticker = "".join(c for c in ticker if c.isalnum() or c in ".-")
+                # Uppercase
+                ticker = ticker.upper()
+            
+            # Si no hay ticker, usar nombre como ticker
+            if not ticker and name:
+                # Crear ticker desde nombre (primeras letras, max 10 chars)
+                ticker = "".join(c for c in name if c.isalnum())[:10].upper()
+            
+            # Normalizar nombre
+            name = name.strip() if name else ticker
+            
+            # Validar que ticker no sea vacío después de limpieza
+            if ticker and len(ticker) > 0:
                 normalized.append({
-                    "name": name or ticker,
+                    "name": name,
                     "ticker": ticker
                 })
         
@@ -276,7 +297,7 @@ class EntityExtractor:
             'negative': -0.8,
             'neutral': 0.0
         }
-        return score_map.get(sentiment, 0.0)
+        return score_map.get(sentiment.lower(), 0.0)
     
     def batch_extract(self, texts: List[str], sentiments: List[str]) -> List[Dict]:
         """

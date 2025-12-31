@@ -113,64 +113,96 @@ class DatasetProcessor:
             entities = self.extractor.extract(text)
             
             # 4. Procesar empresas encontradas
+            companies_processed = 0
             for company in entities.get('companies', []):
-                company_name = company.get('name', '')
-                company_ticker = company.get('ticker', '')
+                company_name = company.get('name', '').strip()
+                company_ticker = company.get('ticker', '').strip()
+                
+                # VALIDACIÓN: Solo procesar si hay ticker Y nombre válidos
+                if not company_ticker or not company_name:
+                    logger.debug(f"Empresa inválida (sin ticker o nombre): {company}")
+                    continue
+                
+                # VALIDACIÓN: Ticker debe tener al menos 1 carácter
+                if len(company_ticker) < 1:
+                    logger.debug(f"Ticker muy corto: '{company_ticker}'")
+                    continue
+                
+                # VALIDACIÓN: Evitar tickers genéricos inválidos
+                invalid_tickers = ['NONE', 'NULL', 'N/A', 'NA', 'UNKNOWN']
+                if company_ticker.upper() in invalid_tickers:
+                    logger.debug(f"Ticker inválido: {company_ticker}")
+                    continue
                 
                 # Solo procesar si hay ticker o nombre
                 if not company_ticker and not company_name:
                     continue
                 
-                # Si no hay ticker, usar el nombre como ticker temporal
-                if not company_ticker:
-                    company_ticker = company_name.upper().replace(' ', '_')[:10]
+                try:
+                    # Crear/actualizar empresa en Neo4j
+                    self.neo4j.create_company(
+                        ticker=company_ticker,
+                        name=company_name
+                    )
+                    
+                    # Vincular noticia con empresa
+                    self.neo4j.link_news_to_company(
+                        news_id=news_id,
+                        company_ticker=company_ticker,
+                        context=text[:200]  # Primeros 100 caracteres como contexto
+                    )
+                    
+                    self.stats['companies_created'].add(company_ticker)
+                    companies_processed += 1
+                except Exception as e:
+                    logger.warning(f"Error procesando empresa {company_ticker}: {e}")
+                    continue
                 
-                # Crear/actualizar empresa en Neo4j
-                self.neo4j.create_company(
-                    ticker=company_ticker,
-                    name=company_name or company_ticker
-                )
+            # Log si no se encontraron empresas
+            if companies_processed == 0:
+                logger.debug(f"Noticia sin empresas válidas: {text[:100]}...")
                 
-                # Vincular noticia con empresa
-                self.neo4j.link_news_to_company(
-                    news_id=news_id,
-                    company_ticker=company_ticker,
-                    context=text[:100]  # Primeros 100 caracteres como contexto
-                )
-                
-                self.stats['companies_created'].add(company_ticker)
-            
             # 5. Procesar eventos encontrados
+            events_processed = 0
             for event in entities.get('events', []):
-                event_type = event.get('type', 'general')
-                event_desc = event.get('description', '')
+                event_type = event.get('type', 'general').strip()
+                event_desc = event.get('description', '').strip()
                 
                 if not event_desc:
                     continue
                 
-                # Crear evento
-                event_id = self.neo4j.create_event(
-                    event_type=event_type,
-                    description=event_desc
-                )
-                
-                # Vincular noticia con evento
-                self.neo4j.link_news_to_event(
-                    news_id=news_id,
-                    event_id=event_id
-                )
-                
-                # Vincular evento con empresas afectadas
-                for company in entities.get('companies', []):
-                    company_ticker = company.get('ticker', '')
-                    if company_ticker:
-                        self.neo4j.link_event_to_company(
-                            event_id=event_id,
-                            company_ticker=company_ticker,
-                            impact=sentiment_normalized
-                        )
-                
-                self.stats['events_created'] += 1
+                try:
+                    # Crear evento
+                    event_id = self.neo4j.create_event(
+                        event_type=event_type,
+                        description=event_desc
+                    )
+                    
+                    # Vincular noticia con evento
+                    self.neo4j.link_news_to_event(
+                        news_id=news_id,
+                        event_id=event_id
+                    )
+                    
+                    # Vincular evento con empresas afectadas
+                    for company in entities.get('companies', []):
+                        company_ticker = company.get('ticker', '').strip()
+                        if company_ticker and len(company_ticker) > 0:
+                            try:
+                                self.neo4j.link_event_to_company(
+                                    event_id=event_id,
+                                    company_ticker=company_ticker,
+                                    impact=sentiment_normalized
+                                )
+                            except Exception as e:
+                                logger.debug(f"Error vinculando evento a empresa: {e}")
+                    
+                    self.stats['events_created'] += 1
+                    events_processed += 1
+                    
+                except Exception as e:
+                    logger.warning(f"Error procesando evento: {e}")
+                    continue
             
             self.stats['total_processed'] += 1
             return True

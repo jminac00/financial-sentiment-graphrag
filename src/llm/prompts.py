@@ -4,40 +4,32 @@ Basados en el paper de GraphRAG para análisis financiero.
 """
 
 # Prompt para extracción de entidades
-ENTITY_EXTRACTION_PROMPT = """You are a financial text analyst. Extract entities from the following financial news text.
+ENTITY_EXTRACTION_PROMPT = """Extract company information from this financial text.
 
 Text: "{text}"
 
-Extract and return the following entities in JSON format:
-- companies: List of company names and tickers (if mentioned)
-- events: List of financial events (earnings, mergers, product launches, etc.)
-- people: List of important people mentioned (CEOs, analysts, etc.)
-- products: List of products or services mentioned
+RULES:
+1. Extract ONLY publicly traded companies with tickers
+2. Remove $ symbol from tickers (e.g., $AAPL -> AAPL)
+3. Tickers must be UPPERCASE letters only
+4. If ticker unknown, use company name as ticker
+5. Return ONLY valid JSON, no markdown, no explanations
 
-Return ONLY a JSON object with this structure:
+JSON format:
 {{
     "companies": [
         {{"name": "Apple Inc.", "ticker": "AAPL"}},
-        {{"name": "Microsoft", "ticker": "MSFT"}}
+        {{"name": "Microsoft Corporation", "ticker": "MSFT"}}
     ],
     "events": [
-        {{"type": "earnings", "description": "Q4 earnings report"}},
-        {{"type": "product_launch", "description": "New iPhone release"}}
-    ],
-    "people": [
-        {{"name": "Tim Cook", "role": "CEO"}}
-    ],
-    "products": [
-        {{"name": "iPhone 15", "category": "smartphone"}}
+        {{"type": "earnings", "description": "Q4 earnings report"}}
     ]
 }}
 
-Important:
-- Extract only explicitly mentioned information
-- Infer tickers only if clearly implied
-- Event types: earnings, merger, acquisition, product_launch, layoff, expansion, partnership, lawsuit, bankruptcy
-- Return empty arrays if no entities of that type are found
-- Return ONLY valid JSON, no additional text, no introduction, no explanation, just the JSON object"""
+Event types: earnings, merger, acquisition, product_launch, layoff, partnership, lawsuit, bankruptcy, dividend, stock_split
+
+If no companies or events found, return empty arrays.
+Return ONLY the JSON object, no introduction, no explanations, anything but the JSON object."""
 
 
 # Prompt para análisis de sentimiento
@@ -88,22 +80,21 @@ Event types to detect:
 - stock_split: Stock splits
 - leadership_change: CEO or executive changes
 
+Guidelines:
+- Ground each event in the text; do not invent events.
+- The description should paraphrase the specific event mentioned in the text.
+- If the text implies an event without a direct quote, write a brief inferred description but keep it faithful.
+- If no events are detected, return an empty array.
+
 Return ONLY a JSON object:
 {{
     "events": [
         {{
-            "type": "earnings",
-            "description": "Q4 2024 earnings report",
-            "impact": "positive",
-            "companies_affected": ["AAPL"],
-            "confidence": 0.9
-        }},
-        {{
-            "type": "product_launch",
-            "description": "Launch of new AI assistant",
-            "impact": "positive",
-            "companies_affected": ["AAPL"],
-            "confidence": 0.85
+            "type": "one of the event types listed above",
+            "description": "Brief, text-grounded description",
+            "impact": "positive|negative|neutral",
+            "companies_affected": ["ticker of the affected company"],
+            "confidence": float between 0.0 and 1.0
         }}
     ]
 }}

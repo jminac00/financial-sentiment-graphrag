@@ -15,7 +15,7 @@ logger = setup_logger(__name__)
 class OllamaClient:
     """Cliente para Ollama API"""
     
-    def __init__(self, host: str = None):
+    def __init__(self, host: Optional[str] = None):
         """
         Args:
             host: URL del servidor Ollama (usa settings si no se especifica)

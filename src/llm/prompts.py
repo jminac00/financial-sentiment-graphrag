@@ -9,11 +9,13 @@ ENTITY_EXTRACTION_PROMPT = """Extract company information from this financial te
 Text: "{text}"
 
 RULES:
-1. Extract ONLY publicly traded companies with tickers
+1. Extract ONLY companies EXPLICITLY mentioned in the text
 2. Remove $ symbol from tickers (e.g., $AAPL -> AAPL)
 3. Tickers must be UPPERCASE letters only
 4. If ticker unknown, use company name as ticker
-5. Return ONLY valid JSON, no markdown, no explanations
+5. Extract ONLY events that are CLEARLY stated in the text
+6. DO NOT infer or assume events that aren't mentioned
+7. Return ONLY valid JSON, no markdown, no explanations
 
 JSON format:
 {{
@@ -22,14 +24,20 @@ JSON format:
         {{"name": "Microsoft Corporation", "ticker": "MSFT"}}
     ],
     "events": [
-        {{"type": "earnings", "description": "Q4 earnings report"}}
+        {{"type": "earnings", "description": "Q4 earnings beat expectations with $2.1B revenue"}}
     ]
 }}
 
-Event types: earnings, merger, acquisition, product_launch, layoff, partnership, lawsuit, bankruptcy, dividend, stock_split
+Event types (ONLY if EXPLICITLY mentioned): 
+earnings, merger, acquisition, product_launch, layoff, partnership, lawsuit, dividend, stock_split
 
-If no companies or events found, return empty arrays.
-Return ONLY the JSON object, no introduction, no explanations, anything but the JSON object."""
+IMPORTANT:
+- If NO companies found, return empty array
+- If NO events clearly mentioned, return empty array
+- DO NOT add events like "Q4 earnings report" unless specifically mentioned
+- DO NOT add events like "No specific X mentioned"
+
+Return ONLY the JSON object."""
 
 
 # Prompt para análisis de sentimiento

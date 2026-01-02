@@ -12,6 +12,8 @@ import click
 from rich.console import Console
 from rich.panel import Panel
 
+from src.cli.commands import analyze_command, compare_command, report_command
+
 console = Console()
 
 @click.group()
@@ -25,7 +27,7 @@ def cli():
     pass
 
 @cli.command()
-@click.option('--ticker', '-t', help='Símbolo de la empresa (ej: AAPL)')
+@click.option('--ticker', '-t', required=True, help='Símbolo de la empresa (ej: AAPL)')
 @click.option('--days', '-d', default=7, help='Días de histórico a analizar')
 def analyze(ticker: str, days: int):
     """Analiza el sentimiento de una empresa específica."""
@@ -35,7 +37,7 @@ def analyze(ticker: str, days: int):
         f"Período: {days} días",
         title="🔍 Análisis"
     ))
-    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+    analyze_command(ticker, days)
 
 @cli.command()
 def daily_report():
@@ -45,6 +47,25 @@ def daily_report():
         title="📊 Informe Diario"
     ))
     console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
+
+#TODO: Revisar el flujo de trabajo de estos comandos report y compare
+@cli.command()
+@click.option('--top', '-n', default=10, help='Número de empresas en el top')
+def report(top: int):
+    """Genera reporte de top empresas por sentimiento."""
+    report_command(top)
+
+@cli.command()
+@click.argument('tickers', nargs=-1, required=True)
+def compare(tickers):
+    """Compara el sentimiento de múltiples empresas.
+    
+    Ejemplo: python main.py compare AAPL MSFT GOOGL
+    """
+    if len(tickers) < 2:
+        console.print("[red]Debes proporcionar al menos 2 empresas para comparar[/red]")
+        return
+    compare_command(list(tickers))
 
 @cli.command()
 def interactive():

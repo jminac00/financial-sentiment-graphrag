@@ -202,3 +202,19 @@ Return a JSON object with sector classification:
 Common sectors: Technology, Finance, Healthcare, Energy, Consumer Goods, Industrials, Materials, Real Estate, Utilities, Telecommunications
 
 Return ONLY valid JSON, no additional text"""
+
+# Prompt para análisis GraphRAG con contexto
+GRAPHRAG_HISTORICAL_ANALYSIS_PROMPT = """You are a financial sentiment analyst. Analyze the historical sentiment of {ticker} based on the provided context from our knowledge graph.
+
+HISTORICAL CONTEXT FROM KNOWLEDGE GRAPH:
+{context}
+
+INSTRUCTIONS:
+- Provide an overall sentiment assessment (positive/negative/neutral)
+- Identify the sentiment trend (improving/declining/stable)
+- Mention key events that impact sentiment
+- Give a brief recommendation
+- Be specific and base your response ONLY on the provided data
+- Keep your analysis under 150 words
+
+Provide your analysis:"""

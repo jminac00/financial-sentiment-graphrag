@@ -4,40 +4,38 @@ Basados en el paper de GraphRAG para análisis financiero.
 """
 
 # Prompt para extracción de entidades
-ENTITY_EXTRACTION_PROMPT = """Extract company information from this financial text.
+ENTITY_EXTRACTION_PROMPT = """You are a financial text analyst. Extract entities from the following financial news text.
 
 Text: "{text}"
 
-RULES:
-1. Extract ONLY companies EXPLICITLY mentioned in the text
-2. Remove $ symbol from tickers (e.g., $AAPL -> AAPL)
-3. Tickers must be UPPERCASE letters only
-4. If ticker unknown, use company name as ticker
-5. Extract ONLY events that are CLEARLY stated in the text
-6. DO NOT infer or assume events that aren't mentioned
-7. Return ONLY valid JSON, no markdown, no explanations
+Extract and return the following entities in JSON format:
+- companies: List of company names and tickers (if mentioned). Extract ONLY companies EXPLICITLY mentioned in the text. Remove $ symbol from tickers (e.g., $AAPL -> AAPL). Tickers must be UPPERCASE letters only
+- events: List of financial events (detailed list below). Extract ONLY events that are CLEARLY stated in the text. DO NOT infer or assume events that aren't mentioned.
 
-JSON format:
+- Event types: earnings, merger, acquisition, product_launch, layoff, expansion, partnership, lawsuit, bankruptcy, dividend, stock_split, general
+- General events should only be used if no specific type fits.
+
+Return ONLY a JSON object with this structure:
 {{
     "companies": [
         {{"name": "Apple Inc.", "ticker": "AAPL"}},
-        {{"name": "Microsoft Corporation", "ticker": "MSFT"}}
+        {{"name": "Microsoft", "ticker": "MSFT"}}
     ],
     "events": [
-        {{"type": "earnings", "description": "Q4 earnings beat expectations with $2.1B revenue"}}
+        {{"type": "earnings", "description": "Q4 earnings beat expectations with $2.1B revenue"}},
+        {{"type": "product_launch", "description": "New iPhone release"}}
     ]
 }}
 
-Event types (ONLY if EXPLICITLY mentioned): 
-earnings, merger, acquisition, product_launch, layoff, partnership, lawsuit, dividend, stock_split
+(This is an example; actual content will vary)
 
-IMPORTANT:
+Important:
+- Extract only explicitly mentioned information
 - If NO companies found, return empty array
 - If NO events clearly mentioned, return empty array
 - DO NOT add events like "Q4 earnings report" unless specifically mentioned
 - DO NOT add events like "No specific X mentioned"
-
-Return ONLY the JSON object."""
+- Return ONLY valid JSON, no additional text, no introduction, no explanation, just the JSON object"""
 
 
 # Prompt para análisis de sentimiento

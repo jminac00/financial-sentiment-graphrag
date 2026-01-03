@@ -35,11 +35,9 @@ class GraphRAGPipeline:
             request_timeout=120,
         )
         storage_context = StorageContext.from_defaults(graph_store=self.graph_store)
-        #TODO: Solucionar este error
-        self.index = GraphStoreIndex.from_graph_store(
-            graph_store=self.graph_store,
-            storage_context=storage_context,
-        )
+        # KnowledgeGraphIndex uses a StorageContext; pass the graph store via
+        # StorageContext.from_defaults so the index can access the Neo4j store.
+        self.index = KnowledgeGraphIndex(storage_context=storage_context)
 
     def retrieve_subgraph(self, question: str, top_k: int = DEFAULT_TOP_K) -> List[NodeWithScore]:
         """Recupera subgrafos relevantes usando el índice de LlamaIndex."""

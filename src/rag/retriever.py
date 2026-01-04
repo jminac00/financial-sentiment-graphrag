@@ -8,9 +8,20 @@ from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
+# Manual retrieval stays for structured, deterministic queries: get_company_news,
+# get_company_summary, get_related_companies, get_top_companies,
+# search_news_by_text, get_company_events.
+# Prefer GraphRAG (LlamaIndex) when it is more efficient or better;
+# otherwise use manual retrieval.
+DEFAULT_GRAPH_RAG_TOP_K = 6
+
 
 class GraphRetriever:
-    """Recupera información del grafo de conocimiento"""
+    """Manual retrieval via Cypher for structured queries.
+
+    Use this for deterministic filters and analytics.
+    For open-ended questions or semantic retrieval, use GraphRAGRetriever.
+    """
     
     def __init__(self):
         """Inicializa el retriever"""
@@ -33,7 +44,7 @@ class GraphRetriever:
         Returns:
             Lista de noticias con sus datos
         """
-        logger.info(f"Recuperando noticias de {ticker}")
+        logger.info("[retrieval:manual] Recuperando noticias de %s", ticker)
         
         # Query base
         if sentiment_filter:
@@ -71,7 +82,7 @@ class GraphRetriever:
         
         results = self.neo4j.execute_query(query, params)
         
-        logger.info(f"Recuperadas {len(results)} noticias de {ticker}")
+        logger.info("[retrieval:manual] Recuperadas %s noticias de %s", len(results), ticker)
         return results
     
     def get_company_summary(self, ticker: str) -> Optional[Dict]:
@@ -102,7 +113,7 @@ class GraphRetriever:
         results = self.neo4j.execute_query(query, {"ticker": ticker.upper()})
         
         if not results:
-            logger.warning(f"Empresa {ticker} no encontrada")
+            logger.warning("[retrieval:manual] Empresa %s no encontrada", ticker)
             return None
         
         data = results[0]
@@ -124,8 +135,12 @@ class GraphRetriever:
             'sentiment_distribution': sentiment_dist
         }
         
-        logger.info(f"Resumen de {ticker}: {summary['total_news']} noticias, "
-                   f"sentimiento promedio: {summary['avg_sentiment']}")
+        logger.info(
+            "[retrieval:manual] Resumen de %s: %s noticias, sentimiento promedio: %s",
+            ticker,
+            summary["total_news"],
+            summary["avg_sentiment"],
+        )
         
         return summary
     
@@ -163,7 +178,7 @@ class GraphRetriever:
             {"ticker": ticker.upper(), "limit": limit}
         )
         
-        logger.info(f"Encontradas {len(results)} empresas relacionadas con {ticker}")
+        logger.info("[retrieval:manual] Encontradas %s empresas relacionadas con %s", len(results), ticker)
         return results
     
     def get_top_companies(
@@ -217,7 +232,7 @@ class GraphRetriever:
             result['neutral_count'] = sentiments.count('neutral')
             result['avg_score'] = round(result['avg_score'], 3)
         
-        logger.info(f"Top {len(results)} empresas con sentimiento {sentiment}")
+        logger.info("[retrieval:manual] Top %s empresas con sentimiento %s", len(results), sentiment)
         return results
     
     def search_news_by_text(
@@ -286,9 +301,29 @@ class GraphRetriever:
             {"ticker": ticker.upper(), "limit": limit}
         )
         
-        logger.info(f"Encontrados {len(results)} eventos para {ticker}")
+        logger.info("[retrieval:manual] Encontrados %s eventos para %s", len(results), ticker)
         return results
+
+
+class LlamaIndexGraphRAGRetriever:
+    """LlamaIndex GraphRAG retrieval for open-ended questions.
+
+    Prefer this when semantic context or graph traversal is more effective than a
+    direct Cypher query.
+    """
+
+    def __init__(self, default_top_k: int = DEFAULT_GRAPH_RAG_TOP_K):
+        self.default_top_k = default_top_k
+
+    def query(self, question: str, top_k: Optional[int] = None) -> Dict:
+        """Run a GraphRAG query via LlamaIndex."""
+        top_k = top_k or self.default_top_k
+        logger.info("[retrieval:llamaindex] Querying GraphRAG (top_k=%s)", top_k)
+        from src.rag.graph_rag_pipeline import query_graph_rag
+        return query_graph_rag(question, top_k=top_k)
 
 
 # Instancia global
 retriever = GraphRetriever()
+
+graph_rag_retriever = LlamaIndexGraphRAGRetriever()

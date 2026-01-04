@@ -3,6 +3,7 @@ Retriever para GraphRAG - Recupera información relevante del grafo.
 """
 
 from typing import List, Dict, Optional
+from src.config.settings import settings
 from src.graph.neo4j_manager import neo4j_manager
 from src.utils.logger import setup_logger
 
@@ -13,7 +14,7 @@ logger = setup_logger(__name__)
 # search_news_by_text, get_company_events.
 # Prefer GraphRAG (LlamaIndex) when it is more efficient or better;
 # otherwise use manual retrieval.
-DEFAULT_GRAPH_RAG_TOP_K = 6
+DEFAULT_GRAPH_RAG_TOP_K = settings.LLAMAINDEX_RETRIEVER_TOP_K
 
 
 class GraphRetriever:

@@ -16,7 +16,7 @@ from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
-DEFAULT_TOP_K = 6
+DEFAULT_TOP_K = settings.LLAMAINDEX_RETRIEVER_TOP_K
 
 
 class GraphRAGPipeline:
@@ -41,7 +41,10 @@ class GraphRAGPipeline:
 
     def retrieve_subgraph(self, question: str, top_k: int = DEFAULT_TOP_K) -> List[NodeWithScore]:
         """Recupera subgrafos relevantes usando el índice de LlamaIndex."""
-        retriever = self.index.as_retriever(similarity_top_k=top_k)
+        retriever_kwargs: Dict[str, Any] = {"similarity_top_k": top_k}
+        if settings.LLAMAINDEX_RETRIEVER_STRATEGY != "similarity":
+            retriever_kwargs["retriever_mode"] = settings.LLAMAINDEX_RETRIEVER_STRATEGY
+        retriever = self.index.as_retriever(**retriever_kwargs)
         nodes = retriever.retrieve(question)
         logger.info("Recuperados %s nodos del grafo", len(nodes))
         return nodes

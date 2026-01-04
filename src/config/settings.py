@@ -43,6 +43,13 @@ class Settings:
     # Ollama
     OLLAMA_HOST: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
     
+    # LlamaIndex (GraphRAG)
+    # Estrategias soportadas: similarity, keyword
+    LLAMAINDEX_RETRIEVER_STRATEGY: str = os.getenv(
+        "LLAMAINDEX_RETRIEVER_STRATEGY", "similarity"
+    ).lower()
+    LLAMAINDEX_RETRIEVER_TOP_K: int = int(os.getenv("LLAMAINDEX_RETRIEVER_TOP_K", "6"))
+    
     # Modelos LLM según entorno
     @property
     def OLLAMA_MODEL_ENTITY(self) -> str:
@@ -121,6 +128,12 @@ class Settings:
         
         if not self.INITIAL_DATASET_PATH.exists():
             errors.append(f"Dataset inicial no encontrado en {self.INITIAL_DATASET_PATH}")
+            
+        if self.LLAMAINDEX_RETRIEVER_TOP_K < 1:
+            errors.append("LLAMAINDEX_RETRIEVER_TOP_K debe ser >= 1")
+        
+        if self.LLAMAINDEX_RETRIEVER_STRATEGY not in {"similarity", "keyword"}:
+            errors.append("LLAMAINDEX_RETRIEVER_STRATEGY debe ser 'similarity' o 'keyword'")
         
         if errors:
             print("❌ Errores de configuración:")

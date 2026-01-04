@@ -15,10 +15,24 @@ Sistema de análisis de sentimiento financiero basado en GraphRAG para empresas 
 ## 🏗️ Arquitectura
 
 ```
-Usuario → CLI/Reports → Scheduler → LLM (Ollama) → Neo4j Graph
-                          ↓
-                    News APIs (Finnhub)
+Usuario → CLI/Reports → GraphRAG (LlamaIndex) → Neo4j Graph
+                              ↓                ↘
+                          Contexto        LLM (Ollama)
+                              ↓
+                        Respuesta final
 ```
+
+**Rol de LlamaIndex**:
+- Orquesta el pipeline GraphRAG (KnowledgeGraphIndex + retriever).
+- Conecta con Neo4j mediante `Neo4jGraphStore`.
+- Recupera subgrafos relevantes y construye el contexto para el LLM.
+
+**Flujo GraphRAG**:
+1. Las noticias procesadas se almacenan como nodos y relaciones en Neo4j.
+2. El usuario consulta con lenguaje natural (CLI o scripts).
+3. LlamaIndex recupera subgrafos relevantes desde Neo4j.
+4. Se construye un contexto textual con tripletas y metadatos.
+5. Ollama genera la respuesta usando ese contexto.
 
 ## 🛠️ Stack Tecnológico
 
@@ -77,7 +91,13 @@ python scripts/download_models.py
 ### 7. Descargar dataset inicial
 Descargar el dataset aquí: [Dataset Inicial](https://www.kaggle.com/datasets/sbhatti/financial-sentiment-analysis/data)
 
-Se debe guardar en .\data\initial_data.csv (con ese nombre en concreto)
+Se debe guardar en `.\data\initial_data.csv` (con ese nombre en concreto)
+
+### 8. Procesar el dataset inicial
+Este proceso puede tardar varias horas.
+```bash
+python scripts/process_initial_dataset.py
+```
 
 ## 📖 Uso
 

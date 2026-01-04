@@ -13,6 +13,7 @@ from rich.console import Console
 from rich.panel import Panel
 
 from src.cli.commands import analyze_command, compare_command, report_command
+from src.rag.graph_rag_pipeline import query_graph_rag
 
 console = Console()
 
@@ -23,6 +24,7 @@ def cli():
     Financial Sentiment GraphRAG
     
     Sistema de análisis de sentimiento financiero basado en GraphRAG.
+    Comandos principales: analyze, report, compare, graph-query
     """
     pass
 
@@ -66,6 +68,26 @@ def compare(tickers):
         console.print("[red]Debes proporcionar al menos 2 empresas para comparar[/red]")
         return
     compare_command(list(tickers))
+
+@cli.command(name="graph-query")
+@click.argument("prompt")
+@click.option('--top-k', '-k', default=6, show_default=True,
+              help='Número de nodos del grafo a recuperar')
+def graph_query(prompt: str, top_k: int):
+    """Consulta el GraphRAG con un prompt en lenguaje natural."""
+    console.print(Panel(
+        f"[bold cyan]Consulta GraphRAG[/bold cyan]\n\n"
+        f"Pregunta: {prompt}",
+        title="❓ Graph Query"
+    ))
+    result = query_graph_rag(prompt, top_k=top_k)
+    answer = result.get("answer", "No se obtuvo respuesta.").strip()
+    nodes_retrieved = result.get("nodes_retrieved", 0)
+    console.print(Panel(
+        f"[bold green]Respuesta[/bold green]\n\n{answer}",
+        title="💡 Respuesta"
+    ))
+    console.print(f"[dim]Nodos recuperados: {nodes_retrieved}[/dim]")
 
 @cli.command()
 def interactive():

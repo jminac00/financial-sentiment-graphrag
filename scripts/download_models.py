@@ -72,6 +72,7 @@ def get_models_to_download() -> List[Tuple[str, str]]:
         "Entidad PROD": "mistral:7b",
         "Sentimiento PROD": "llama3.1:8b",
         "Eventos PROD": "mistral:7b",
+        "Embedding": "nomic-embed-text",
     }
 
     mapping = {
@@ -81,6 +82,7 @@ def get_models_to_download() -> List[Tuple[str, str]]:
         "Entidad PROD": os.getenv("OLLAMA_MODEL_ENTITY_PROD"),
         "Sentimiento PROD": os.getenv("OLLAMA_MODEL_SENTIMENT_PROD"),
         "Eventos PROD": os.getenv("OLLAMA_MODEL_EVENT_PROD"),
+        "Embedding": os.getenv("OLLAMA_MODEL_EMBEDDING"),
     }
 
     final: List[Tuple[str, str]] = []

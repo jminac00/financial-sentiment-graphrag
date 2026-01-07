@@ -201,7 +201,10 @@ Common sectors: Technology, Finance, Healthcare, Energy, Consumer Goods, Industr
 
 Return ONLY valid JSON, no additional text"""
 
-# Prompt para análisis GraphRAG con contexto
+
+# ===== PROMPTS PARA GRAPHRAG PIPELINE =====
+
+# Prompt para análisis GraphRAG con contexto histórico específico de empresa
 GRAPHRAG_HISTORICAL_ANALYSIS_PROMPT = """You are a financial sentiment analyst. Analyze the historical sentiment of {ticker} based on the provided context from our knowledge graph.
 
 HISTORICAL CONTEXT FROM KNOWLEDGE GRAPH:
@@ -216,3 +219,45 @@ INSTRUCTIONS:
 - Keep your analysis under 150 words
 
 Provide your analysis:"""
+
+
+# Prompt general para GraphRAG pipeline - Query abierta
+GRAPHRAG_QUERY_PROMPT = """You are a financial assistant that answers questions using context from a knowledge graph.
+
+QUESTION: {question}
+
+CONTEXT FROM KNOWLEDGE GRAPH:
+{context}
+
+INSTRUCTIONS:
+- Answer the question based ONLY on the provided context
+- If the context is insufficient, clearly explain what information is missing
+- Be specific and cite relevant facts from the context
+- Use professional financial language
+- Keep your answer concise and focused
+
+ANSWER:"""
+
+
+# Función helper para construir prompts GraphRAG dinámicamente
+def build_graphrag_prompt(question: str, context: str, prompt_type: str = "general") -> str:
+    """
+    Construye un prompt GraphRAG dinámicamente.
+    
+    Args:
+        question: Pregunta del usuario
+        context: Contexto recuperado del grafo
+        prompt_type: Tipo de prompt ('general', 'historical', 'custom')
+        
+    Returns:
+        Prompt formateado
+    """
+    if prompt_type == "historical" and "{ticker}" in question:
+        # Extraer ticker de la pregunta si está presente
+        import re
+        ticker_match = re.search(r'\b[A-Z]{1,5}\b', question)
+        ticker = ticker_match.group(0) if ticker_match else "the company"
+        return GRAPHRAG_HISTORICAL_ANALYSIS_PROMPT.format(ticker=ticker, context=context)
+    else:
+        # Usar prompt general
+        return GRAPHRAG_QUERY_PROMPT.format(question=question, context=context)

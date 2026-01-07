@@ -4,7 +4,7 @@ Gestor de conexión y operaciones con Neo4j.
 
 import uuid
 from datetime import datetime
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast, LiteralString
 from neo4j import GraphDatabase, Driver, Session
 from src.config.settings import settings
 from src.graph.schema import CONSTRAINTS, CypherQueries
@@ -18,10 +18,10 @@ class Neo4jManager:
     
     def __init__(
         self,
-        uri: str = None,
-        user: str = None,
-        password: str = None,
-        database: str = None
+        uri: Optional[str] = None,
+        user: Optional[str] = None,
+        password: Optional[str] = None,
+        database: Optional[str] = None
     ):
         """
         Inicializa la conexión con Neo4j.
@@ -66,10 +66,13 @@ class Neo4jManager:
         """Crea los constraints e índices del schema"""
         logger.info("Creando constraints e índices...")
         
+        if self.driver is None:
+            raise RuntimeError("Driver de Neo4j no inicializado")
+        
         with self.driver.session(database=self.database) as session:
             for constraint in CONSTRAINTS:
                 try:
-                    session.run(constraint)
+                    session.run(cast(LiteralString, constraint))
                     logger.debug(f"Constraint creado: {constraint[:50]}...")
                 except Exception as e:
                     logger.warning(f"Error creando constraint: {e}")
@@ -79,7 +82,7 @@ class Neo4jManager:
     def execute_query(
         self,
         query: str,
-        parameters: Dict = None
+        parameters: Optional[Dict] = None
     ) -> List[Dict]:
         """
         Ejecuta una query de lectura.
@@ -93,14 +96,17 @@ class Neo4jManager:
         """
         parameters = parameters or {}
         
+        if self.driver is None:
+            raise RuntimeError("Driver de Neo4j no inicializado")
+        
         with self.driver.session(database=self.database) as session:
-            result = session.run(query, parameters)
+            result = session.run(cast(LiteralString, query), parameters)
             return [record.data() for record in result]
     
     def execute_write(
         self,
         query: str,
-        parameters: Dict = None
+        parameters: Optional[Dict] = None
     ) -> List[Dict]:
         """
         Ejecuta una query de escritura.
@@ -114,9 +120,12 @@ class Neo4jManager:
         """
         parameters = parameters or {}
         
+        if self.driver is None:
+            raise RuntimeError("Driver de Neo4j no inicializado")
+        
         with self.driver.session(database=self.database) as session:
             result = session.write_transaction(
-                lambda tx: list(tx.run(query, parameters))
+                lambda tx: list(tx.run(cast(LiteralString, query), parameters))
             )
             return [record.data() for record in result]
     
@@ -193,7 +202,7 @@ class Neo4jManager:
         result = self.execute_write(CypherQueries.CREATE_COMPANY, parameters)
         logger.debug(f"Empresa creada/actualizada: {ticker}")
         
-        return result[0].get("c") if result else {}
+        return cast(Dict[str, Any], result[0].get("c") or {})
     
     def get_company_by_ticker(self, ticker: str) -> Optional[Dict]:
         """Obtiene una empresa por ticker"""
@@ -304,7 +313,7 @@ class Neo4jManager:
             CypherQueries.GET_NEWS_BY_COMPANY,
             {"ticker": ticker.upper(), "limit": limit}
         )
-        return [r.get("n") for r in result]
+        return [cast(Dict[str, Any], (r.get("n") or {})) for r in result]
     
     def get_company_sentiment_history(
         self,

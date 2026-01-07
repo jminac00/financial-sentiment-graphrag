@@ -305,26 +305,5 @@ class GraphRetriever:
         logger.info("[retrieval:manual] Encontrados %s eventos para %s", len(results), ticker)
         return results
 
-
-class LlamaIndexGraphRAGRetriever:
-    """LlamaIndex GraphRAG retrieval for open-ended questions.
-
-    Prefer this when semantic context or graph traversal is more effective than a
-    direct Cypher query.
-    """
-
-    def __init__(self, default_top_k: int = DEFAULT_GRAPH_RAG_TOP_K):
-        self.default_top_k = default_top_k
-
-    def query(self, question: str, top_k: Optional[int] = None) -> Dict:
-        """Run a GraphRAG query via LlamaIndex."""
-        top_k = top_k or self.default_top_k
-        logger.info("[retrieval:llamaindex] Querying GraphRAG (top_k=%s)", top_k)
-        from src.rag.graph_rag_pipeline import query_graph_rag
-        return query_graph_rag(question, top_k=top_k)
-
-
 # Instancia global
 retriever = GraphRetriever()
-
-graph_rag_retriever = LlamaIndexGraphRAGRetriever()

@@ -69,6 +69,9 @@ class Settings:
             return os.getenv("OLLAMA_MODEL_EVENT_PROD", "mistral:7b")
         return os.getenv("OLLAMA_MODEL_EVENT_DEV", "llama3.2:3b")
     
+    # Modelo de embeddings
+    OLLAMA_MODEL_EMBEDDING: str = os.getenv("OLLAMA_MODEL_EMBEDDING", "nomic-embed-text")
+    
     # Logging
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")
     LOG_FILE: Path = LOGS_DIR / os.getenv("LOG_FILE", "app.log")

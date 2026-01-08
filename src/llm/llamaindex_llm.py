@@ -170,7 +170,6 @@ def get_llamaindex_models(
     embed_model = get_llamaindex_embeddings(
         model_name=embed_model_name,
         host=host,
-        request_timeout=120,
     )
     
     logger.info("✓ LLM y Embeddings inicializados correctamente")

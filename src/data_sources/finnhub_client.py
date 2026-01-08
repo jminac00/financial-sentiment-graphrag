@@ -73,6 +73,95 @@ class FinnhubClient:
             logger.error(f"✗ Error obteniendo noticias de Finnhub: {e}")
             return []
 
+    def validate_and_resolve_ticker(self, ticker: str) -> Optional[Dict]:
+        """
+        Valida un ticker usando symbol_lookup de Finnhub.
+
+        Args:
+            ticker: Ticker a validar
+
+        Returns:
+            Dict con {'ticker', 'description'} del ticker más cercano, o None si no se encuentra
+        """
+        try:
+            logger.debug(f"Validando ticker con Finnhub: {ticker}")
+
+            results = self.client.symbol_lookup(ticker)
+
+            if not results or 'result' not in results:
+                logger.warning(f"⚠️ No se encontraron resultados para '{ticker}'")
+                return None
+
+            result_list = results['result']
+
+            if not result_list:
+                logger.warning(f"⚠️ Lista de resultados vacía para '{ticker}'")
+                return None
+
+            # Buscar coincidencia exacta primero
+            exact_match = next(
+                (r for r in result_list if r.get('symbol', '').upper() == ticker.upper()),
+                None
+            )
+
+            if exact_match:
+                logger.debug(f"✓ Coincidencia exacta encontrada: {exact_match['symbol']}")
+                return {
+                    'ticker': exact_match['symbol'],
+                    'description': exact_match.get('description', '')
+                }
+
+            # Si no hay coincidencia exacta, usar el primero
+            first_result = result_list[0]
+            logger.debug(f"ℹ️ Usando primer resultado: {first_result['symbol']}")
+
+            return {
+                'ticker': first_result['symbol'],
+                'description': first_result.get('description', '')
+            }
+
+        except Exception as e:
+            logger.error(f"✗ Error validando ticker '{ticker}': {e}")
+            return None
+
+    def get_company_info(self, ticker: str) -> Optional[Dict]:
+        """
+        Obtiene información de una empresa usando company_profile2 de Finnhub.
+
+        Args:
+            ticker: Ticker de la empresa
+
+        Returns:
+            Dict con {'ticker', 'name', 'sector'} o None si falla
+        """
+        try:
+            logger.debug(f"Obteniendo información de empresa para {ticker}...")
+
+            profile = self.client.company_profile2(symbol=ticker)
+
+            if not profile or not isinstance(profile, dict):
+                logger.warning(f"⚠️ No se obtuvo perfil para '{ticker}'")
+                return None
+
+            name = profile.get('name', ticker)
+            sector = profile.get('finnhubIndustry', 'not specified')
+
+            # Normalizar sector a minúsculas
+            if sector and sector != 'not specified':
+                sector = sector.lower()
+
+            logger.debug(f"✓ Info obtenida: {name} - Sector: {sector}")
+
+            return {
+                'ticker': ticker.upper(),
+                'name': name,
+                'sector': sector
+            }
+
+        except Exception as e:
+            logger.error(f"✗ Error obteniendo info de '{ticker}': {e}")
+            return None
+
     def get_company_news(
         self,
         ticker: str,
@@ -100,14 +189,21 @@ class FinnhubClient:
             from_dt = datetime.now() - timedelta(days=days_back)
             from_date = from_dt.strftime("%Y-%m-%d")
 
+        # Validar ticker antes de obtener noticias
+        validated_info = self.validate_and_resolve_ticker(ticker)
 
+        if not validated_info:
+            logger.warning(f"⚠️ No se pudo validar el ticker '{ticker}', intentando de todos modos...")
+            # Intentar con el ticker original como fallback
+            return self.company_news(ticker, _from=from_date, to=to_date)
 
-        ### TODO: Añadir comprobación de ticker válido usando self.client.symbol_lookup()
-        # usando el nombre de la empresa, si no hay ningún ticker, loggear advertencia, si 
-        # hay varios tickers, usar el primero y actualizar si no coincide exactamente 
-        # (suponemos que el LLM puede devolver tickers incorrectos). Extraer este código a una función aparte.
+        resolved_ticker = validated_info['ticker']
 
-
+        if resolved_ticker.upper() != ticker.upper():
+            logger.warning(f"⚠️ Ticker '{ticker}' no coincide exactamente. Usando ticker resuelto: '{resolved_ticker}'")
+            ticker = resolved_ticker
+        else:
+            logger.debug(f"✓ Ticker '{ticker}' validado correctamente")
 
         return self.company_news(ticker, _from=from_date, to=to_date)
     
@@ -306,6 +402,7 @@ class FinnhubClient:
         logger.info(f"Fetch and process: {ticker} (últimos {days_back} días)")
         
         # 1. Obtener noticias de Finnhub
+        # TODO: Limitar a obtener las 10 últimas noticias, para evitar una espera larga
         news_list = self.get_company_news(ticker=ticker, days_back=days_back)
         
         if not news_list:

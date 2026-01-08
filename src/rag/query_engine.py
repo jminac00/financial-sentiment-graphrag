@@ -80,15 +80,86 @@ class QueryEngine:
         ticker = ticker.upper()
         
         try:
-            # 1. Verificar si empresa existe en Neo4j
+            # 1. Verificar si empresa existe en Neo4j con el ticker original
             company = self.neo4j.get_company_by_ticker(ticker)
+
             if not company:
-                ### TODO: Comprobar validez del ticker usando FinnhubClient.symbol_lookup(), loggear advertencias si no es válido, y si no coincide exactamente, usar el primero devuelto.
-                # TODO: Una vez se tiene un ticker válido, comprobar con FinnhubClient.company_profile2(ticker=ticker) para obtener nombre y sector reales.
-                
-                logger.warning(f"Empresa {ticker} no encontrada en Neo4j, creando...")
-                
-                self.neo4j.create_company(ticker=ticker, name=ticker, sector="not specified")
+                # 2. NO EXISTE: Validar ticker con Finnhub
+                logger.info(f"Empresa {ticker} no encontrada en Neo4j, validando ticker...")
+
+                validated_info = self.finnhub.validate_and_resolve_ticker(ticker)
+
+                if not validated_info:
+                    # No se encontró ticker válido
+                    logger.error(f"✗ No se encontró ningún ticker similar a '{ticker}'")
+                    return {
+                        "error": f"Ticker '{ticker}' inválido y sin alternativas disponibles",
+                        "ticker": ticker
+                    }
+
+                resolved_ticker = validated_info['ticker']
+
+                # 3. Verificar si el ticker resuelto es diferente al original
+                if resolved_ticker.upper() != ticker.upper():
+                    logger.warning(f"⚠️ Ticker '{ticker}' no encontrado. Ticker sugerido: '{resolved_ticker}' - {validated_info.get('description', '')}")
+
+                    # 4. CRÍTICO: Verificar si el ticker resuelto ya existe en Neo4j
+                    company = self.neo4j.get_company_by_ticker(resolved_ticker)
+
+                    if company:
+                        logger.info(f"ℹ️ Empresa '{resolved_ticker}' ya existe en el grafo")
+                        logger.info(f"   Nombre: {company.get('name', resolved_ticker)}")
+                        logger.info(f"   Sector: {company.get('sector', 'N/A')}")
+                        # Actualizar ticker para el resto del flujo
+                        ticker = resolved_ticker
+                    else:
+                        # 5. El ticker resuelto NO EXISTE: Obtener info de Finnhub y crear
+                        logger.info(f"ℹ️ Ticker resuelto '{resolved_ticker}' tampoco existe en Neo4j")
+                        company_info = self.finnhub.get_company_info(resolved_ticker)
+
+                        if company_info:
+                            logger.info(f"ℹ️ Creando empresa: {company_info['name']} ({company_info['ticker']}) - Sector: {company_info['sector']}")
+
+                            self.neo4j.create_company(
+                                ticker=company_info['ticker'],
+                                name=company_info['name'],
+                                sector=company_info['sector']
+                            )
+
+                            ticker = resolved_ticker  # Actualizar para el resto del flujo
+                        else:
+                            # Fallback: crear con datos mínimos
+                            logger.warning(f"⚠️ No se pudo obtener info de Finnhub para '{resolved_ticker}', creando con datos mínimos")
+                            self.neo4j.create_company(
+                                ticker=resolved_ticker,
+                                name=resolved_ticker,
+                                sector="not specified"
+                            )
+                            ticker = resolved_ticker
+                else:
+                    # 6. Ticker es válido (coincidencia exacta) pero no existe en Neo4j
+                    logger.info(f"✓ Ticker '{ticker}' validado correctamente")
+
+                    company_info = self.finnhub.get_company_info(ticker)
+
+                    if company_info:
+                        logger.info(f"ℹ️ Creando empresa: {company_info['name']} ({company_info['ticker']}) - Sector: {company_info['sector']}")
+
+                        self.neo4j.create_company(
+                            ticker=company_info['ticker'],
+                            name=company_info['name'],
+                            sector=company_info['sector']
+                        )
+                    else:
+                        # Fallback: crear con datos mínimos
+                        logger.warning(f"⚠️ No se pudo obtener info de Finnhub para '{ticker}', creando con datos mínimos")
+                        self.neo4j.create_company(
+                            ticker=ticker,
+                            name=ticker,
+                            sector="not specified"
+                        )
+            else:
+                logger.info(f"✓ Empresa {ticker} encontrada en Neo4j")
             
             # 2. Obtener/Actualizar noticias ACTUALES de Finnhub
             logger.info("\n[1/5] Obteniendo noticias actuales de Finnhub...")

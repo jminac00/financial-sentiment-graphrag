@@ -46,7 +46,6 @@ models/
 cache/
 *.db
 .cache/
-.src/pruebas.py
 
 # Dependencies
 node_modules/

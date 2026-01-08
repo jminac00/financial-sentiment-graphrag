@@ -13,7 +13,12 @@ CONSTRAINTS = [
     # Índices para búsquedas
     "CREATE INDEX news_sentiment IF NOT EXISTS FOR (n:News) ON (n.sentiment)",
     "CREATE INDEX news_date IF NOT EXISTS FOR (n:News) ON (n.processed_date)",
+    "CREATE INDEX news_published_date IF NOT EXISTS FOR (n:News) ON (n.published_date)",
+    "CREATE INDEX news_is_reference IF NOT EXISTS FOR (n:News) ON (n.is_reference)",
+    "CREATE INDEX news_source IF NOT EXISTS FOR (n:News) ON (n.source)",
     "CREATE INDEX company_name IF NOT EXISTS FOR (c:Company) ON (c.name)",
+    "CREATE INDEX company_ticker IF NOT EXISTS FOR (c:Company) ON (c.ticker)",
+    "CREATE INDEX company_sector IF NOT EXISTS FOR (c:Company) ON (c.sector)",
 ]
 
 
@@ -29,8 +34,11 @@ class CypherQueries:
         text: $text,
         sentiment: $sentiment,
         sentiment_score: $sentiment_score,
+        confidence_score: $confidence_score,
         source: $source,
-        processed_date: datetime($processed_date)
+        published_date: datetime($published_date),
+        processed_date: datetime($processed_date),
+        is_reference: $is_reference
     })
     RETURN n
     """
@@ -99,6 +107,13 @@ class CypherQueries:
     RETURN c
     """
     
+    GET_COMPANIES_BY_SECTOR = """
+    MATCH (c:Company {sector: $sector})
+    RETURN c
+    ORDER BY c.name ASC
+    LIMIT $limit
+    """
+    
     GET_NEWS_BY_COMPANY = """
     MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
     RETURN n
@@ -106,13 +121,34 @@ class CypherQueries:
     LIMIT $limit
     """
     
+    # NUEVO: Filtrar por tipo de noticia (referencia vs actual)
+    GET_REFERENCE_NEWS_BY_COMPANY = """
+    MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
+    WHERE n.is_reference = true
+    RETURN n
+    ORDER BY n.processed_date DESC
+    LIMIT $limit
+    """
+    
+    GET_CURRENT_NEWS_BY_COMPANY = """
+    MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
+    WHERE n.is_reference = false
+    AND n.published_date >= datetime() - duration({days: $days_back})
+    RETURN n
+    ORDER BY n.published_date DESC
+    LIMIT $limit
+    """
+    
     GET_COMPANY_SENTIMENT_HISTORY = """
     MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
     RETURN n.sentiment as sentiment, 
-           n.sentiment_score as score, 
-           n.processed_date as date,
-           n.text as text
-    ORDER BY n.processed_date DESC
+           n.sentiment_score as score,
+           n.confidence_score as confidence,
+           n.published_date as published_date,
+           n.processed_date as processed_date,
+           n.text as text,
+           n.is_reference as is_reference
+    ORDER BY n.published_date DESC
     LIMIT $limit
     """
     
@@ -137,6 +173,16 @@ class CypherQueries:
     RETURN count(n) as total
     """
     
+    COUNT_REFERENCE_NEWS = """
+    MATCH (n:News {is_reference: true})
+    RETURN count(n) as total
+    """
+    
+    COUNT_CURRENT_NEWS = """
+    MATCH (n:News {is_reference: false})
+    RETURN count(n) as total
+    """
+    
     COUNT_ALL_COMPANIES = """
     MATCH (c:Company)
     RETURN count(c) as total
@@ -146,6 +192,15 @@ class CypherQueries:
     MATCH (n:News)
     RETURN n.sentiment as sentiment, count(n) as count
     ORDER BY count DESC
+    """
+    
+    SENTIMENT_DISTRIBUTION_BY_TYPE = """
+    MATCH (n:News)
+    RETURN n.is_reference as is_reference,
+           n.sentiment as sentiment,
+           count(n) as count,
+           avg(n.confidence_score) as avg_confidence
+    ORDER BY n.is_reference DESC, count DESC
     """
     
     TOP_MENTIONED_COMPANIES = """
@@ -159,19 +214,23 @@ class CypherQueries:
     
     COMPANY_AVERAGE_SENTIMENT = """
     MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
+    WHERE n.is_reference = $is_reference
     RETURN c.ticker as ticker,
            c.name as name,
            avg(n.sentiment_score) as avg_sentiment,
+           avg(n.confidence_score) as avg_confidence,
            count(n) as total_news
     """
     
     TOP_POSITIVE_COMPANIES = """
     MATCH (n:News)-[:MENTIONS]->(c:Company)
     WHERE n.sentiment = 'positive'
+    AND n.is_reference = $is_reference
     RETURN c.ticker as ticker,
            c.name as name,
            count(n) as positive_news,
-           avg(n.sentiment_score) as avg_score
+           avg(n.sentiment_score) as avg_score,
+           avg(n.confidence_score) as avg_confidence
     ORDER BY avg_score DESC
     LIMIT $limit
     """
@@ -179,10 +238,12 @@ class CypherQueries:
     TOP_NEGATIVE_COMPANIES = """
     MATCH (n:News)-[:MENTIONS]->(c:Company)
     WHERE n.sentiment = 'negative'
+    AND n.is_reference = $is_reference
     RETURN c.ticker as ticker,
            c.name as name,
            count(n) as negative_news,
-           avg(n.sentiment_score) as avg_score
+           avg(n.sentiment_score) as avg_score,
+           avg(n.confidence_score) as avg_confidence
     ORDER BY avg_score ASC
     LIMIT $limit
     """
@@ -199,6 +260,16 @@ class CypherQueries:
     RETURN labels(n) as label, count(n) as count
     ORDER BY count DESC
     """
+    
+    # Migración - Marcar noticias existentes como referencia
+    MIGRATE_MARK_AS_REFERENCE = """
+    MATCH (n:News)
+    WHERE n.source = 'initial_dataset'
+    AND n.is_reference IS NULL
+    SET n.is_reference = true,
+        n.published_date = datetime('2023-01-01T00:00:00Z')
+    RETURN count(n) as migrated_count
+    """
 
 
 # Propiedades de nodos
@@ -206,12 +277,15 @@ class NodeProperties:
     """Define las propiedades de cada tipo de nodo"""
     
     NEWS = [
-        "id",              # string (uuid)
-        "text",            # string
-        "sentiment",       # string ('positive', 'negative', 'neutral')
-        "sentiment_score", # float (-1 to 1)
-        "source",          # string ('initial_dataset', 'finnhub', etc.)
-        "processed_date"   # datetime
+        "id",                  # string (uuid)
+        "text",                # string
+        "sentiment",           # string ('positive', 'negative', 'neutral')
+        "sentiment_score",     # float (-1 to 1)
+        "confidence_score",    # float (0 to 1) - NUEVO
+        "source",              # string ('initial_dataset', 'finnhub', etc.)
+        "published_date",      # datetime - NUEVO: Fecha real de publicación
+        "processed_date",      # datetime - Fecha de procesamiento
+        "is_reference"         # boolean - NUEVO: Es noticia de referencia profesional?
     ]
     
     COMPANY = [

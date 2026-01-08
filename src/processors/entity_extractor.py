@@ -42,8 +42,7 @@ class EntityExtractor:
             
             logger.info(f"Entidades extraídas: "
                        f"{len(entities.get('companies', []))} empresas, "
-                       f"{len(entities.get('events', []))} eventos, "
-                       f"{len(entities.get('people', []))} personas")
+                       f"{len(entities.get('events', []))} eventos ")
             
             return entities
             
@@ -65,8 +64,6 @@ class EntityExtractor:
         validated = {
             "companies": entities.get("companies", []),
             "events": entities.get("events", []),
-            "people": entities.get("people", []),
-            "products": entities.get("products", [])
         }
         
         # Limpiar empresas (normalizar tickers)
@@ -94,12 +91,12 @@ class EntityExtractor:
         for company in companies:
             # Asegurar estructura
             if isinstance(company, str):
-                company = {"name": company, "ticker": ""}
+                company = {"name": company, "ticker": "", "sector": "None"}
             
             # Obtener valores
             ticker = company.get("ticker", "")
             name = company.get("name", "")
-            
+            sector = company.get("sector", "Not Specified")
             # Si no hay ni ticker ni nombre, skip
             if not ticker and not name:
                 continue
@@ -121,11 +118,15 @@ class EntityExtractor:
             # Normalizar nombre
             name = name.strip() if name else ticker
             
+            # Normalizar sector
+            sector = sector.strip() if sector else "Not Specified"
+            
             # Validar que ticker no sea vacío después de limpieza
             if ticker and len(ticker) > 0:
                 normalized.append({
                     "name": name,
-                    "ticker": ticker
+                    "ticker": ticker,
+                    "sector": sector
                 })
         
         return normalized
@@ -143,9 +144,8 @@ class EntityExtractor:
         valid_event_types = [
             "earnings", "merger", "acquisition", "product_launch",
             "layoff", "expansion", "partnership", "lawsuit",
-            "bankruptcy", "dividend", "stock_split", "leadership_change"
+            "bankruptcy", "dividend", "stock_split", "leadership_change", "general"
         ]
-        
         validated = []
         
         for event in events:

@@ -1,9 +1,20 @@
 """
-Script principal para procesar el dataset inicial y construir el grafo de conocimiento.
+Script para resetear Neo4j y procesar el dataset inicial completo.
+
+Este script:
+1. Hace backup opcional de la base de datos actual
+2. Limpia Neo4j completamente
+3. Recrea constraints con nuevo schema
+4. Procesa las 5842 noticias del dataset con:
+   - sentiment_score
+   - confidence_score (1.0 para este dataset profesional)
+   - published_date (genérica: 2023-01-01)
+   - is_reference (true)
+   - Extracción de eventos
 
 Usage:
-    python scripts/process_initial_dataset.py --batch-size 100 --limit 500
-    python scripts/process_initial_dataset.py --reset  # Limpia y reprocesa todo
+    python scripts/reprocess_initial_dataset.py --confirm
+    python scripts/reprocess_initial_dataset.py --batch-size 50 --limit 1000
 """
 
 import sys
@@ -26,7 +37,7 @@ logger = setup_logger(__name__)
 
 
 class DatasetProcessor:
-    """Procesador del dataset inicial"""
+    """Procesa el dataset inicial con el nuevo schema"""
     
     def __init__(self, batch_size: int = 100):
         """
@@ -42,44 +53,31 @@ class DatasetProcessor:
             'total_processed': 0,
             'total_errors': 0,
             'companies_created': set(),
-            'events_created': 0
+            'events_created': 0,
+            'avg_confidence': []
         }
     
-    def setup(self, reset: bool = False):
-        """
-        Prepara el entorno.
+    def reset_database(self):
+        """Limpia Neo4j completamente"""
+        logger.warning("="*60)
+        logger.warning("⚠️  ATENCIÓN: RESETEO COMPLETO DE NEO4J")
+        logger.warning("="*60)
+        logger.warning("Esto eliminará TODOS los datos actuales")
+        logger.info("Puedes hacer un backup antes si lo deseas")
         
-        Args:
-            reset: Si True, limpia la base de datos antes de empezar
-        """
-        logger.info("="*60)
-        logger.info("SETUP - Procesamiento de Dataset Inicial")
-        logger.info("="*60)
+        response = input("\n¿Confirmas el reseteo completo? Escribe 'CONFIRMO' para continuar: ")
         
-        # Validar configuración
-        if not settings.validate():
-            logger.error("Configuración inválida. Abortando.")
-            sys.exit(1)
+        if response != "CONFIRMO":
+            logger.error("Reseteo cancelado por el usuario")
+            sys.exit(0)
         
-        # Verificar Ollama
-        if not self.extractor.ollama.check_connection():
-            logger.error("Ollama no está disponible. Inicia los servicios Docker.")
-            sys.exit(1)
+        logger.info("\nEliminando todos los nodos y relaciones...")
+        self.neo4j.clear_database()
         
-        # Crear constraints en Neo4j
+        logger.info("Creando constraints e índices...")
         self.neo4j.create_constraints()
         
-        # Resetear si se solicita
-        if reset:
-            logger.warning("⚠️  MODO RESET ACTIVADO")
-            response = input("¿Estás seguro de que quieres eliminar todo el grafo? (si/no): ")
-            if response.lower() in ['si', 'yes', 's', 'y']:
-                self.neo4j.clear_database()
-                logger.info("✓ Base de datos reseteada")
-            else:
-                logger.info("Reset cancelado")
-        
-        logger.info("✓ Setup completado\n")
+        logger.info("✓ Base de datos reseteada correctamente\n")
     
     def process_news_item(
         self,
@@ -91,34 +89,41 @@ class DatasetProcessor:
         
         Args:
             text: Texto de la noticia
-            sentiment: Sentimiento clasificado
+            sentiment: Sentimiento clasificado por profesionales
             
         Returns:
             True si se procesó correctamente, False si hubo error
         """
         try:
-            # 1. Normalizar sentimiento
+            # 1. Normalizar sentimiento del dataset
             sentiment_normalized = self.loader.normalize_sentiment(sentiment)
             sentiment_score = self.loader.sentiment_to_score(sentiment)
-            
-            # 2. Crear nodo de noticia en Neo4j
+
+            # 2. Asignar confidence_score fijo (1.0) para dataset profesional
+            confidence_score = 1.0
+
+            # 3. Crear nodo de noticia en Neo4j
             news_id = self.neo4j.create_news(
                 text=text,
                 sentiment=sentiment_normalized,
                 sentiment_score=sentiment_score,
-                source="initial_dataset"
+                confidence_score=confidence_score,
+                source="initial_dataset",
+                published_date="2023-01-01T00:00:00Z",  # Fecha genérica antigua
+                is_reference=True  # Es noticia de referencia profesional
             )
             
-            # 3. Extraer entidades con LLM
+            # 4. Extraer entidades con LLM
             entities = self.extractor.extract(text)
             
-            # 4. Procesar empresas encontradas
+            # 5. Procesar empresas encontradas
             companies_processed = 0
             for company in entities.get('companies', []):
                 company_name = company.get('name', '').strip()
                 company_ticker = company.get('ticker', '').strip()
+                company_sector = company.get('sector', '').strip()
                 
-                # VALIDACIÓN: Solo procesar si hay ticker Y nombre válidos
+                # Validación
                 if not company_ticker or not company_name:
                     logger.debug(f"Empresa inválida (sin ticker o nombre): {company}")
                     continue
@@ -131,25 +136,21 @@ class DatasetProcessor:
                 # VALIDACIÓN: Evitar tickers genéricos inválidos
                 invalid_tickers = ['NONE', 'NULL', 'N/A', 'NA', 'UNKNOWN']
                 if company_ticker.upper() in invalid_tickers:
-                    logger.debug(f"Ticker inválido: {company_ticker}")
-                    continue
-                
-                # Solo procesar si hay ticker o nombre
-                if not company_ticker and not company_name:
                     continue
                 
                 try:
-                    # Crear/actualizar empresa en Neo4j
+                    # Crear/actualizar empresa
                     self.neo4j.create_company(
                         ticker=company_ticker,
-                        name=company_name
+                        name=company_name,
+                        sector=company_sector
                     )
                     
                     # Vincular noticia con empresa
                     self.neo4j.link_news_to_company(
                         news_id=news_id,
                         company_ticker=company_ticker,
-                        context=text[:200]  # Primeros 100 caracteres como contexto
+                        context=text[:200]
                     )
                     
                     self.stats['companies_created'].add(company_ticker)
@@ -157,12 +158,8 @@ class DatasetProcessor:
                 except Exception as e:
                     logger.warning(f"Error procesando empresa {company_ticker}: {e}")
                     continue
-                
-            # Log si no se encontraron empresas
-            if companies_processed == 0:
-                logger.debug(f"Noticia sin empresas válidas: {text[:100]}...")
-                
-            # 5. Procesar eventos encontrados
+            
+            # 6. Procesar eventos encontrados
             events_processed = 0
             for event in entities.get('events', []):
                 event_type = event.get('type', 'general').strip()
@@ -204,6 +201,8 @@ class DatasetProcessor:
                     logger.warning(f"Error procesando evento: {e}")
                     continue
             
+            # Guardar confidence_score para estadísticas
+            self.stats['avg_confidence'].append(confidence_score)
             self.stats['total_processed'] += 1
             return True
             
@@ -250,6 +249,7 @@ class DatasetProcessor:
         if self.loader.df is None:
             logger.error("No se pudo cargar el dataset")
             sys.exit(1)
+        
         total_news = len(self.loader.df)
         if limit:
             total_news = min(total_news, limit)
@@ -257,7 +257,9 @@ class DatasetProcessor:
         
         logger.info(f"\n📊 Total a procesar: {total_news} noticias")
         logger.info(f"📦 Tamaño de batch: {self.batch_size}")
-        logger.info(f"🔄 Batches estimados: {(total_news + self.batch_size - 1) // self.batch_size}\n")
+        logger.info(f"🔄 Batches estimados: {(total_news + self.batch_size - 1) // self.batch_size}")
+        logger.info(f"🆕 Nuevo schema con: sentiment_score, confidence_score, published_date, is_reference")
+        logger.info("")
         
         # Procesar por batches
         start_time = time.time()
@@ -277,11 +279,14 @@ class DatasetProcessor:
             processed = self.stats['total_processed']
             rate = processed / elapsed if elapsed > 0 else 0
             
+            avg_conf = sum(self.stats['avg_confidence']) / len(self.stats['avg_confidence']) if self.stats['avg_confidence'] else 0
+            
             logger.info(f"\n📈 Progreso:")
             logger.info(f"  Procesadas: {processed}/{total_news} ({(processed/total_news)*100:.1f}%)")
             logger.info(f"  Errores: {self.stats['total_errors']}")
             logger.info(f"  Empresas únicas: {len(self.stats['companies_created'])}")
             logger.info(f"  Eventos creados: {self.stats['events_created']}")
+            logger.info(f"  Confidence promedio: {avg_conf:.3f}")
             logger.info(f"  Velocidad: {rate:.2f} noticias/seg")
             logger.info(f"  Tiempo transcurrido: {elapsed/60:.1f} min")
             
@@ -315,6 +320,8 @@ class DatasetProcessor:
         logger.info(f"\n📈 Estadísticas del grafo Neo4j:")
         self.neo4j.print_stats()
         
+        logger.info("="*60)
+        logger.info("✅ DATASET INICIAL PROCESADO EXITOSAMENTE")
         logger.info("="*60 + "\n")
 
 
@@ -336,28 +343,59 @@ def main():
         help='Limitar número de noticias a procesar (default: todas)'
     )
     parser.add_argument(
-        '--reset',
+        '--confirm',
         action='store_true',
-        help='Limpiar base de datos antes de procesar'
+        help='Confirmar reseteo sin preguntar (usar con cuidado)'
     )
     
     args = parser.parse_args()
     
+    # Banner
+    logger.info("\n" + "="*70)
+    logger.info("PROCESAMIENTO COMPLETO DEL DATASET INICIAL")
+    logger.info("="*70)
+    logger.info("\nEste script va a:")
+    logger.info("  1. ⚠️  ELIMINAR todos los datos actuales de Neo4j")
+    logger.info("  2. ✅ Recrear el schema con constraints")
+    logger.info("  3. 🔄 Procesar las 5842 noticias con:")
+    logger.info("     - sentiment_score (-1 a 1)")
+    logger.info("     - confidence_score (1.0) al ser dataset profesional")
+    logger.info("     - published_date (2023-01-01) genérica antigua")
+    logger.info("     - is_reference (true)")
+    logger.info("     - Extracción de eventos")
+    logger.info("="*70 + "\n")
+    
+    if not args.confirm:
+        response = input("¿Deseas continuar? (escribe 'SI' para confirmar): ")
+        if response.upper() != "SI":
+            logger.info("Operación cancelada")
+            sys.exit(0)
+    
     # Crear procesador
     processor = DatasetProcessor(batch_size=args.batch_size)
     
-    # Setup
-    processor.setup(reset=args.reset)
+    # Resetear base de datos
+    if args.confirm:
+        logger.warning("Modo --confirm activado: reseteando sin confirmación adicional")
+        processor.neo4j.clear_database()
+        processor.neo4j.create_constraints()
+    else:
+        processor.reset_database()
     
     # Procesar
     try:
         processor.process_all(limit=args.limit)
         
-        logger.info("✅ PROCESO COMPLETADO EXITOSAMENTE")
+        logger.info("\n✅ REPROCESAMIENTO COMPLETADO EXITOSAMENTE")
+        logger.info("\n💡 Próximos pasos:")
+        logger.info("  1. Verifica las estadísticas del grafo")
+        logger.info("  2. Prueba la integración con Finnhub")
+        logger.info("  3. Ejecuta: python main.py analyze --ticker AAPL")
         
     except KeyboardInterrupt:
         logger.warning("\n⚠️  Proceso interrumpido por el usuario")
         logger.info(f"Procesadas {processor.stats['total_processed']} noticias antes de interrumpir")
+        logger.warning("⚠️  La base de datos puede estar en estado incompleto")
         sys.exit(0)
         
     except Exception as e:

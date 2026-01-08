@@ -4,38 +4,66 @@ Basados en el paper de GraphRAG para análisis financiero.
 """
 
 # Prompt para extracción de entidades
-ENTITY_EXTRACTION_PROMPT = """You are a financial text analyst. Extract entities from the following financial news text.
+ENTITY_EXTRACTION_PROMPT = """You are a financial information extraction system.
 
-Text: "{text}"
+Task:
+Extract entities from the following financial news text.
 
-Extract and return the following entities in JSON format:
-- companies: List of company names and tickers (if mentioned). Extract ONLY companies EXPLICITLY mentioned in the text. Remove $ symbol from tickers (e.g., $AAPL -> AAPL). Tickers must be UPPERCASE letters only
-- events: List of financial events (detailed list below). Extract ONLY events that are CLEARLY stated in the text. DO NOT infer or assume events that aren't mentioned.
+Text:"{text}"
 
-- Event types: earnings, merger, acquisition, product_launch, layoff, expansion, partnership, lawsuit, bankruptcy, dividend, stock_split, general
-- General events should only be used if no specific type fits.
+Rules (STRICT):
+- Extract ONLY information explicitly stated in the text.
+- DO NOT infer, assume, or guess.
+- If something is not clearly mentioned, ignore it.
+- Output ONLY valid JSON. No text before or after.
 
-Return ONLY a JSON object with this structure:
+Entities to extract:
+
+1. companies:
+- name: Company name as written.
+- ticker: Stock ticker if explicitly mentioned.
+  - Remove "$" if present.
+  - Must contain ONLY uppercase letters A–Z.
+  - If not mentioned, use null.
+- sector:
+  - Use ONLY one of the following values:
+    energy, materials, industrials, consumer discretionary,
+    consumer staples, health care, financials, technology,
+    communication services, utilities, real estate, not specified
+  - If not explicitly mentioned or clearly inferable, use "not specified".
+
+2. events:
+- Extract ONLY events clearly stated in the text.
+- Each event must have:
+  - type: One of the following values ONLY:
+    earnings, merger, acquisition, product_launch, layoff,
+    expansion, partnership, lawsuit, bankruptcy, dividend,
+    stock_split, leadership_change, general
+  - description: Short factual description based strictly on the text.
+- Use "general" ONLY if no other type applies.
+
+Output format (MANDATORY):
 {{
-    "companies": [
-        {{"name": "Apple Inc.", "ticker": "AAPL"}},
-        {{"name": "Microsoft", "ticker": "MSFT"}}
-    ],
-    "events": [
-        {{"type": "earnings", "description": "Q4 earnings beat expectations with $2.1B revenue"}},
-        {{"type": "product_launch", "description": "New iPhone release"}}
-    ]
+  "companies": [
+    {{
+      "name": string,
+      "ticker": string | null,
+      "sector": string
+    }}
+  ],
+  "events": [
+    {{
+      "type": string,
+      "description": string
+    }}
+  ]
 }}
 
-(This is an example; actual content will vary)
-
-Important:
-- Extract only explicitly mentioned information
-- If NO companies found, return empty array
-- If NO events clearly mentioned, return empty array
-- DO NOT add events like "Q4 earnings report" unless specifically mentioned
-- DO NOT add events like "No specific X mentioned"
-- Return ONLY valid JSON, no additional text, no introduction, no explanation, just the JSON object"""
+Additional constraints:
+- If NO companies are found, return: "companies": []
+- If NO events are found, return: "events": []
+- DO NOT add placeholder text.
+- DO NOT explain your reasoning."""
 
 
 # Prompt para análisis de sentimiento

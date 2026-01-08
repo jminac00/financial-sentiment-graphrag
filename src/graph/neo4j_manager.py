@@ -136,7 +136,10 @@ class Neo4jManager:
         text: str,
         sentiment: str,
         sentiment_score: float,
-        source: str = "initial_dataset"
+        confidence_score: float,
+        source: str = "initial_dataset",
+        published_date: Optional[str] = None,
+        is_reference: bool = True
     ) -> str:
         """
         Crea un nodo de noticia.
@@ -145,24 +148,37 @@ class Neo4jManager:
             text: Texto de la noticia
             sentiment: Sentimiento ('positive', 'negative', 'neutral')
             sentiment_score: Score de -1 a 1
+            confidence_score: Confianza del LLM de 0 a 1
             source: Fuente de la noticia
+            published_date: Fecha de publicación (ISO format) o None para usar fecha genérica
+            is_reference: Es noticia de referencia profesional?
             
         Returns:
             ID del nodo creado
         """
         news_id = str(uuid.uuid4())
         
+        # Si no hay published_date, usar fecha genérica para referencia
+        if published_date is None:
+            if is_reference:
+                published_date = "2023-01-01T00:00:00Z"
+            else:
+                published_date = datetime.now().isoformat()
+        
         parameters = {
             "id": news_id,
             "text": text,
             "sentiment": sentiment,
             "sentiment_score": sentiment_score,
+            "confidence_score": confidence_score,
             "source": source,
-            "processed_date": datetime.now().isoformat()
+            "published_date": published_date,
+            "processed_date": datetime.now().isoformat(),
+            "is_reference": is_reference
         }
         
         self.execute_write(CypherQueries.CREATE_NEWS, parameters)
-        logger.debug(f"Noticia creada: {news_id}")
+        logger.debug(f"Noticia creada: {news_id} (ref={is_reference}, conf={confidence_score:.2f})")
         
         return news_id
     
@@ -173,6 +189,48 @@ class Neo4jManager:
             {"news_id": news_id}
         )
         return result[0].get("n") if result else None
+    
+    def get_reference_news_by_company(
+        self,
+        ticker: str,
+        limit: int = 50
+    ) -> List[Dict]:
+        """
+        Obtiene noticias de REFERENCIA de una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa
+            limit: Número máximo de noticias
+            
+        Returns:
+            Lista de noticias de referencia (profesionales)
+        """
+        return self.execute_query(
+            CypherQueries.GET_REFERENCE_NEWS_BY_COMPANY,
+            {"ticker": ticker.upper(), "limit": limit}
+        )
+    
+    def get_current_news_by_company(
+        self,
+        ticker: str,
+        days_back: int = 7,
+        limit: int = 50
+    ) -> List[Dict]:
+        """
+        Obtiene noticias ACTUALES de una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa
+            days_back: Días hacia atrás desde hoy
+            limit: Número máximo de noticias
+            
+        Returns:
+            Lista de noticias actuales (de APIs)
+        """
+        return self.execute_query(
+            CypherQueries.GET_CURRENT_NEWS_BY_COMPANY,
+            {"ticker": ticker.upper(), "days_back": days_back, "limit": limit}
+        )
     
     # ===== OPERACIONES CON EMPRESAS =====
     
@@ -300,7 +358,7 @@ class Neo4jManager:
         limit: int = 10
     ) -> List[Dict]:
         """
-        Obtiene noticias de una empresa.
+        Obtiene noticias de una empresa (todas).
         
         Args:
             ticker: Ticker de la empresa
@@ -335,26 +393,60 @@ class Neo4jManager:
             {"ticker": ticker.upper(), "limit": limit}
         )
     
-    def get_company_avg_sentiment(self, ticker: str) -> Optional[Dict]:
-        """Obtiene el sentimiento promedio de una empresa"""
-        result = self.execute_query(
-            CypherQueries.COMPANY_AVERAGE_SENTIMENT,
-            {"ticker": ticker.upper()}
-        )
+    def get_company_avg_sentiment(
+        self,
+        ticker: str,
+        is_reference: Optional[bool] = None
+    ) -> Optional[Dict]:
+        """
+        Obtiene el sentimiento promedio de una empresa.
+        
+        Args:
+            ticker: Ticker de la empresa
+            is_reference: Filtrar por tipo (None = ambos, True = referencia, False = actuales)
+            
+        Returns:
+            Diccionario con promedios
+        """
+        if is_reference is None:
+            # Calcular promedio de todos
+            query = """
+            MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
+            RETURN c.ticker as ticker,
+                   c.name as name,
+                   avg(n.sentiment_score) as avg_sentiment,
+                   avg(n.confidence_score) as avg_confidence,
+                   count(n) as total_news
+            """
+            params = {"ticker": ticker.upper()}
+        else:
+            # Filtrar por tipo
+            params = {"ticker": ticker.upper(), "is_reference": is_reference}
+            query = CypherQueries.COMPANY_AVERAGE_SENTIMENT
+        
+        result = self.execute_query(query, params)
         return result[0] if result else None
     
-    def get_top_positive_companies(self, limit: int = 10) -> List[Dict]:
+    def get_top_positive_companies(
+        self,
+        limit: int = 10,
+        is_reference: bool = False
+    ) -> List[Dict]:
         """Obtiene las empresas con mejor sentimiento"""
         return self.execute_query(
             CypherQueries.TOP_POSITIVE_COMPANIES,
-            {"limit": limit}
+            {"limit": limit, "is_reference": is_reference}
         )
     
-    def get_top_negative_companies(self, limit: int = 10) -> List[Dict]:
+    def get_top_negative_companies(
+        self,
+        limit: int = 10,
+        is_reference: bool = False
+    ) -> List[Dict]:
         """Obtiene las empresas con peor sentimiento"""
         return self.execute_query(
             CypherQueries.TOP_NEGATIVE_COMPANIES,
-            {"limit": limit}
+            {"limit": limit, "is_reference": is_reference}
         )
     
     # ===== ESTADÍSTICAS =====
@@ -372,15 +464,21 @@ class Neo4jManager:
         result = self.execute_query(CypherQueries.COUNT_ALL_NEWS)
         stats['total_news'] = result[0]['total'] if result else 0
         
+        # Noticias de referencia
+        result = self.execute_query(CypherQueries.COUNT_REFERENCE_NEWS)
+        stats['reference_news'] = result[0]['total'] if result else 0
+        
+        # Noticias actuales
+        result = self.execute_query(CypherQueries.COUNT_CURRENT_NEWS)
+        stats['current_news'] = result[0]['total'] if result else 0
+        
         # Total de empresas
         result = self.execute_query(CypherQueries.COUNT_ALL_COMPANIES)
         stats['total_companies'] = result[0]['total'] if result else 0
         
-        # Distribución de sentimientos
-        result = self.execute_query(CypherQueries.SENTIMENT_DISTRIBUTION)
-        stats['sentiment_distribution'] = {
-            r['sentiment']: r['count'] for r in result
-        }
+        # Distribución de sentimientos por tipo
+        result = self.execute_query(CypherQueries.SENTIMENT_DISTRIBUTION_BY_TYPE)
+        stats['sentiment_by_type'] = result
         
         # Top empresas mencionadas
         result = self.execute_query(
@@ -399,17 +497,37 @@ class Neo4jManager:
         logger.info("ESTADÍSTICAS DEL GRAFO")
         logger.info("="*60)
         logger.info(f"Total de noticias: {stats['total_news']}")
+        logger.info(f"  - Referencia (profesionales): {stats['reference_news']}")
+        logger.info(f"  - Actuales (APIs): {stats['current_news']}")
         logger.info(f"Total de empresas: {stats['total_companies']}")
-        logger.info(f"\nDistribución de sentimientos:")
-        for sentiment, count in stats['sentiment_distribution'].items():
-            percentage = (count / stats['total_news']) * 100 if stats['total_news'] > 0 else 0
-            logger.info(f"  {sentiment}: {count} ({percentage:.1f}%)")
+        
+        logger.info(f"\nDistribución por tipo:")
+        for item in stats.get('sentiment_by_type', []):
+            ref_label = "REFERENCIA" if item['is_reference'] else "ACTUALES"
+            logger.info(f"  {ref_label} - {item['sentiment']}: {item['count']} "
+                       f"(conf promedio: {item.get('avg_confidence', 0):.2f})")
         
         if stats['top_companies']:
             logger.info(f"\nTop 5 empresas más mencionadas:")
             for i, company in enumerate(stats['top_companies'][:5], 1):
-                logger.info(f"  {i}. {company['ticker']} ({company.get('name', 'N/A')}): {company['mentions']} menciones")
+                logger.info(f"  {i}. {company['ticker']} ({company.get('name', 'N/A')}): "
+                           f"{company['mentions']} menciones")
         logger.info("="*60 + "\n")
+    
+    # ===== MIGRACIÓN =====
+    
+    def migrate_mark_as_reference(self) -> int:
+        """
+        Marca noticias del dataset inicial como referencia.
+        
+        Returns:
+            Número de noticias migradas
+        """
+        logger.info("Migrando noticias existentes a formato de referencia...")
+        result = self.execute_write(CypherQueries.MIGRATE_MARK_AS_REFERENCE)
+        count = result[0].get('migrated_count', 0) if result else 0
+        logger.info(f"✓ {count} noticias marcadas como referencia")
+        return count
     
     # ===== UTILIDADES =====
     

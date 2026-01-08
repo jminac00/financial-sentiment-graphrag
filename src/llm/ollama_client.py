@@ -21,7 +21,7 @@ class OllamaClient:
             host: URL del servidor Ollama (usa settings si no se especifica)
         """
         self.host = host or settings.OLLAMA_HOST
-        self.timeout = 120  # 2 minutos timeout
+        self.timeout = 180  # 3 minutos timeout para modelos cloud grandes
         
     def _make_request(
         self,
@@ -29,23 +29,25 @@ class OllamaClient:
         prompt: str,
         system: Optional[str] = None,
         temperature: float = 0.7,
-        max_tokens: int = 2000
+        max_tokens: int = 2000,
+        force_json: bool = False
     ) -> str:
         """
         Hace una petición a Ollama.
-        
+
         Args:
             model: Nombre del modelo
             prompt: Prompt del usuario
             system: System prompt (opcional)
             temperature: Temperatura (0-1)
             max_tokens: Máximo de tokens
-            
+            force_json: Si es True, fuerza respuesta en JSON válido
+
         Returns:
             Respuesta del modelo
         """
         url = f"{self.host}/api/generate"
-        
+
         payload = {
             "model": model,
             "prompt": prompt,
@@ -55,7 +57,11 @@ class OllamaClient:
                 "num_predict": max_tokens
             }
         }
-        
+
+        # Forzar formato JSON si se solicita
+        if force_json:
+            payload["format"] = "json"
+
         if system:
             payload["system"] = system
         
@@ -129,7 +135,9 @@ class OllamaClient:
         response = self._make_request(
             model=model,
             prompt=prompt,
-            temperature=0.3  # Baja temperatura para extracción
+            temperature=0.3,  # Baja temperatura para extracción
+            max_tokens=3000,  # Aumentar límite para entidades complejas
+            force_json=True   # Forzar JSON válido
         )
         
         # Parsear respuesta JSON
@@ -144,9 +152,7 @@ class OllamaClient:
             # Retornar estructura vacía
             return {
                 "companies": [],
-                "events": [],
-                "people": [],
-                "products": []
+                "events": []
             }
     
     def analyze_sentiment(self, text: str, context: Optional[str] = None) -> Dict:
@@ -177,7 +183,8 @@ class OllamaClient:
         response = self._make_request(
             model=model,
             prompt=prompt,
-            temperature=0.5
+            temperature=0.5,
+            force_json=True  # Forzar JSON válido
         )
         
         # Parsear respuesta JSON
@@ -217,7 +224,8 @@ class OllamaClient:
         response = self._make_request(
             model=model,
             prompt=prompt,
-            temperature=0.4
+            temperature=0.4,
+            force_json=True  # Forzar JSON válido
         )
         
         try:

@@ -23,7 +23,7 @@ Entities to extract:
 - name: Company name as written.
 - ticker: Stock ticker if explicitly mentioned.
   - Remove "$" if present.
-  - Must contain ONLY uppercase letters A–Z.
+  - Must contain ONLY uppercase letters A-Z.
   - If not mentioned, use null.
 - sector:
   - Use ONLY one of the following values:
@@ -164,6 +164,58 @@ Return a JSON object:
 Trend values: "improving", "declining", "stable"
 
 Return ONLY valid JSON, no additional text"""
+
+
+# Prompt para análisis de sentimiento con contexto de noticias de REFERENCIA
+# Este prompt usa ejemplos de noticias similares (de cualquier empresa) analizadas por expertos
+SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT = """You are a financial sentiment classification system.
+
+Task:
+Determine the sentiment of the NEWS TO ANALYZE using the REFERENCE EXAMPLES
+as guidance. The reference examples may involve DIFFERENT companies but
+similar financial situations or events.
+
+REFERENCE EXAMPLES (expert-labeled):
+{context}
+
+NEWS TO ANALYZE:
+"{text}"
+
+STRICT RULES:
+- Use the reference examples to identify sentiment patterns.
+- Do NOT copy company names from the references.
+- Do NOT infer information not explicitly present.
+- Be concise and factual.
+- Output ONLY valid JSON. No extra text.
+
+Sentiment labels:
+- "positive"
+- "negative"
+- "neutral"
+
+Scoring rules:
+- score range: -1.0 to 1.0
+- strong alignment with positive references → closer to 1.0
+- strong alignment with negative references → closer to -1.0
+- mixed or factual news → around 0.0
+
+Confidence rules:
+- range: 0.0 to 1.0
+- high similarity to references → higher confidence
+- weak or unclear similarity → lower confidence
+
+OUTPUT FORMAT (MANDATORY):
+{
+  "sentiment": string,
+  "score": number,
+  "confidence": number,
+  "reasoning": string
+}
+
+Reasoning rules:
+- Maximum 2-3 short sentences
+- Reference patterns or event types (e.g., earnings miss, layoffs, expansion)
+- Do NOT mention specific reference companies"""
 
 
 # Prompt para encontrar noticias similares

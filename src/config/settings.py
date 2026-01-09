@@ -93,7 +93,17 @@ class Settings:
     SENTIMENT_THRESHOLD_NEGATIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_NEGATIVE", "-0.3"))
     ALERT_THRESHOLD_HIGH: float = float(os.getenv("ALERT_THRESHOLD_HIGH", "0.7"))
     ALERT_THRESHOLD_LOW: float = float(os.getenv("ALERT_THRESHOLD_LOW", "-0.7"))
-    
+
+    # Contexto de referencia para análisis de sentimiento
+    # Habilita el uso de noticias de referencia similares como contexto para el LLM
+    REFERENCE_CONTEXT_ENABLED: bool = os.getenv(
+        "REFERENCE_CONTEXT_ENABLED", "true"
+    ).lower() == "true"
+    # Número de noticias de referencia similares a recuperar
+    REFERENCE_CONTEXT_TOP_K: int = int(os.getenv("REFERENCE_CONTEXT_TOP_K", "3"))
+    # Máximo de caracteres para el contexto de referencia
+    REFERENCE_CONTEXT_MAX_CHARS: int = int(os.getenv("REFERENCE_CONTEXT_MAX_CHARS", "2000"))
+
     # Scheduler
     DAILY_REPORT_TIME: str = os.getenv("DAILY_REPORT_TIME", "09:30")
     HOURLY_CHECK_INTERVAL: int = int(os.getenv("HOURLY_CHECK_INTERVAL", "60"))

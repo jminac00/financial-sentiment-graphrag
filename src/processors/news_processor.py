@@ -5,6 +5,7 @@ Este módulo centraliza toda la lógica de procesamiento de noticias:
 1. Procesamiento individual de noticias
 2. Procesamiento en lote con paralelización
 3. Deduplicación y optimizaciones
+4. Contexto de referencia para mejora de análisis de sentimiento
 """
 
 import time
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from src.graph.neo4j_manager import Neo4jManager
     from src.processors.entity_extractor import EntityExtractor
     from src.data_sources.finnhub_client import FinnhubClient
+    from src.rag.reference_retriever import ReferenceRetriever
 
 logger = setup_logger(__name__)
 
@@ -40,13 +42,14 @@ def _generate_news_hash(headline: str, published_timestamp: int) -> str:
 
 
 class NewsProcessor:
-    """Procesador de noticias con soporte para paralelización y deduplicación"""
+    """Procesador de noticias con soporte para paralelización, deduplicación y contexto de referencia"""
 
     def __init__(
         self,
         neo4j: "Neo4jManager",
         extractor: "EntityExtractor",
-        finnhub_client: Optional["FinnhubClient"] = None
+        finnhub_client: Optional["FinnhubClient"] = None,
+        use_reference_context: Optional[bool] = None
     ):
         """
         Inicializa el procesador de noticias.
@@ -55,10 +58,41 @@ class NewsProcessor:
             neo4j: Instancia de Neo4jManager
             extractor: Instancia de EntityExtractor
             finnhub_client: Instancia de FinnhubClient (opcional, para get_company_info)
+            use_reference_context: Si True, usa contexto de noticias de referencia para
+                                   mejorar el análisis de sentimiento. Si None, usa settings.
         """
         self.neo4j = neo4j
         self.extractor = extractor
         self.finnhub_client = finnhub_client
+
+        # Configurar uso de contexto de referencia
+        if use_reference_context is None:
+            self.use_reference_context = getattr(
+                settings, 'REFERENCE_CONTEXT_ENABLED', True
+            )
+        else:
+            self.use_reference_context = use_reference_context
+
+        # Inicializar reference retriever si está habilitado
+        self._reference_retriever: Optional["ReferenceRetriever"] = None
+        if self.use_reference_context:
+            logger.info("Contexto de referencia HABILITADO para análisis de sentimiento")
+
+    @property
+    def reference_retriever(self) -> Optional["ReferenceRetriever"]:
+        """
+        Lazy loading del ReferenceRetriever para evitar imports circulares
+        y retrasar la inicialización del GraphRAGPipeline hasta que sea necesario.
+        """
+        if self._reference_retriever is None and self.use_reference_context:
+            try:
+                from src.rag.reference_retriever import get_reference_retriever
+                self._reference_retriever = get_reference_retriever()
+                logger.debug("ReferenceRetriever inicializado")
+            except Exception as e:
+                logger.warning(f"No se pudo inicializar ReferenceRetriever: {e}")
+                self.use_reference_context = False
+        return self._reference_retriever
 
     def _process_single_news(
         self,
@@ -110,17 +144,40 @@ class NewsProcessor:
 
             logger.info(f"📰 Procesando noticia {idx}/{total}: {headline[:50]}...")
 
-            # 2. Analizar sentimiento con LLM
-            sentiment_analysis = self.extractor.ollama.analyze_sentiment(text)
+            # 2. Obtener contexto de referencia (si está habilitado)
+            reference_context = None
+            if self.use_reference_context and self.reference_retriever:
+                try:
+                    reference_context, refs = self.reference_retriever.get_reference_context(text)
+                    if reference_context:
+                        # Contar empresas únicas en las referencias
+                        ref_companies = set()
+                        for ref in refs:
+                            companies = ref.get("companies", [])
+                            if isinstance(companies, list):
+                                ref_companies.update(companies)
+                        logger.info(
+                            f"  📚 Contexto de referencia: {len(refs)} noticias similares "
+                            f"de {len(ref_companies)} empresas"
+                        )
+                except Exception as e:
+                    logger.warning(f"  ⚠️ Error obteniendo contexto de referencia: {e}")
+                    reference_context = None
+
+            # 3. Analizar sentimiento con LLM (con o sin contexto de referencia)
+            sentiment_analysis = self.extractor.ollama.analyze_sentiment(
+                text=text,
+                context=reference_context
+            )
 
             sentiment = sentiment_analysis.get('sentiment', 'neutral')
             sentiment_score = sentiment_analysis.get('score', 0.0)
             confidence_score = sentiment_analysis.get('confidence', 0.0)
 
-            # 3. Extraer entidades (empresas y eventos)
+            # 4. Extraer entidades (empresas y eventos)
             entities = self.extractor.extract(text)
 
-            # 4. Crear noticia en Neo4j
+            # 5. Crear noticia en Neo4j
             news_id = self.neo4j.create_news(
                 text=text,
                 sentiment=sentiment,
@@ -132,7 +189,7 @@ class NewsProcessor:
                 is_reference=False
             )
 
-            # 5. Asegurar que el ticker principal esté en las empresas
+            # 6. Asegurar que el ticker principal esté en las empresas
             companies = entities.get('companies', [])
             ticker_found = any(c.get('ticker', '').upper() == ticker.upper() for c in companies)
 
@@ -164,7 +221,7 @@ class NewsProcessor:
             companies_extracted = set()
             events_extracted = 0
 
-            # 6. Procesar empresas
+            # 7. Procesar empresas
             for company in companies:
                 company_ticker = company.get('ticker', '').strip()
                 company_name = company.get('name', '').strip()
@@ -191,7 +248,7 @@ class NewsProcessor:
                 except Exception as e:
                     logger.warning(f"Error vinculando empresa {company_ticker}: {e}")
 
-            # 7. Procesar eventos
+            # 8. Procesar eventos
             for event in entities.get('events', []):
                 event_type = event.get('type', 'general').strip()
                 event_desc = event.get('description', '').strip()

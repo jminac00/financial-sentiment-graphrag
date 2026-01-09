@@ -98,11 +98,11 @@ class GraphRAGPipeline:
     def retrieve_subgraph(self, question: str, top_k: int = DEFAULT_TOP_K) -> List[NodeWithScore]:
         """
         Recupera subgrafos relevantes usando el índice de LlamaIndex.
-        
+
         Args:
             question: Pregunta del usuario
             top_k: Número de nodos a recuperar
-            
+
         Returns:
             Lista de nodos con score de relevancia
         """
@@ -110,31 +110,122 @@ class GraphRAGPipeline:
         logger.debug("  Query: %s", question)
         logger.debug("  Top K: %d", top_k)
         logger.debug("  Estrategia: %s", settings.LLAMAINDEX_RETRIEVER_STRATEGY)
-        
+
         try:
             # Configurar retriever con parámetros
             retriever_kwargs: Dict[str, Any] = {"similarity_top_k": top_k}
-            
+
             # Solo agregar retriever_mode si no es 'similarity' (que es el default)
             if settings.LLAMAINDEX_RETRIEVER_STRATEGY != "similarity":
                 retriever_kwargs["retriever_mode"] = settings.LLAMAINDEX_RETRIEVER_STRATEGY
-            
+
             retriever = self.index.as_retriever(**retriever_kwargs)
             nodes = retriever.retrieve(question)
-            
+
             logger.info("✓ Recuperados %d nodos del grafo", len(nodes))
-            
+
             # Log detalles de nodos recuperados (solo en DEBUG)
             if logger.level <= 10:  # DEBUG level
                 for idx, node_with_score in enumerate(nodes, 1):
                     score = node_with_score.score or 0.0
                     logger.debug("  Nodo %d: score=%.3f", idx, score)
-            
+
             return nodes
-            
+
         except Exception as e:
             logger.error("✗ Error recuperando subgrafos: %s", e)
             raise
+
+    def retrieve_similar_reference_news(
+        self,
+        news_text: str,
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
+        """
+        Busca noticias de referencia semánticamente similares usando LlamaIndex.
+
+        IMPORTANTE:
+        - Busca en TODAS las empresas, no solo la mencionada
+        - Filtra SOLO noticias con is_reference=true
+        - Excluye otros tipos de nodos (Company, Event)
+
+        Esto permite que una noticia sobre layoffs en Microsoft ayude a analizar
+        una noticia similar sobre layoffs en Google.
+
+        Args:
+            news_text: Texto de la noticia a analizar
+            top_k: Número de noticias similares a recuperar
+
+        Returns:
+            Lista de noticias de referencia con sentiment, score, similitud
+        """
+        logger.info("Buscando noticias de referencia similares...")
+        logger.debug("  Texto (preview): %s...", news_text[:100])
+        logger.debug("  Top K solicitado: %d", top_k)
+
+        try:
+            # Recuperar más nodos para poder filtrar después (3x para compensar filtrado)
+            retriever = self.index.as_retriever(
+                similarity_top_k=top_k * 3,
+                retriever_mode="similarity"
+            )
+
+            nodes = retriever.retrieve(news_text)
+            logger.debug("  Nodos recuperados del grafo: %d", len(nodes))
+
+            # FILTRAR: Solo noticias de referencia (is_reference=true)
+            reference_news: List[Dict[str, Any]] = []
+
+            for node_with_score in nodes:
+                node = node_with_score.node
+                metadata = getattr(node, "metadata", {}) or {}
+
+                # Obtener el contenido del nodo
+                content = ""
+                if hasattr(node, "get_content"):
+                    content = node.get_content()
+                elif hasattr(node, "text"):
+                    content = str(getattr(node, "text", ""))
+
+                # Verificar que es noticia de referencia
+                is_reference = metadata.get("is_reference", False)
+
+                # También verificar en el contenido si tiene formato de noticia
+                # (el nodo debe tener texto sustancial, no solo relaciones)
+                if not content or len(content) < 20:
+                    continue
+
+                # Si el nodo tiene is_reference=true explícitamente, usarlo
+                # De lo contrario, verificar si parece ser una noticia de referencia
+                if is_reference or metadata.get("source", "").startswith("initial_dataset"):
+                    reference_news.append({
+                        "text": content[:500],  # Limitar texto
+                        "sentiment": metadata.get("sentiment"),
+                        "similarity_score": node_with_score.score or 0.0,
+                        "companies": metadata.get("companies", []),
+                        "source": metadata.get("source", "unknown")
+                    })
+
+                    if len(reference_news) >= top_k:
+                        break
+
+            logger.info("✓ Encontradas %d noticias de referencia similares", len(reference_news))
+
+            # Log detalles de noticias encontradas
+            for idx, news in enumerate(reference_news, 1):
+                logger.debug(
+                    "  [%d] sentiment=%s, similarity=%.3f, companies=%s",
+                    idx,
+                    news.get("sentiment", "N/A"),
+                    news.get("similarity_score", 0),
+                    news.get("companies", [])
+                )
+
+            return reference_news
+
+        except Exception as e:
+            logger.error("✗ Error buscando noticias de referencia: %s", e)
+            return []
 
     def build_context(self, nodes: Sequence[NodeWithScore]) -> str:
         """

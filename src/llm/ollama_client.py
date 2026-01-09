@@ -30,6 +30,8 @@ class OllamaClient:
         prompt: str,
         system: Optional[str] = None,
         temperature: float = 0.7,
+        top_p: Optional[float] = None,
+        repeat_penalty: Optional[float] = None,
         max_tokens: int = 2000,
         force_json: bool = False
     ) -> str:
@@ -41,6 +43,8 @@ class OllamaClient:
             prompt: Prompt del usuario
             system: System prompt (opcional)
             temperature: Temperatura (0-1)
+            top_p: Top-p para muestreo
+            repeat_penalty: Penalización por repetición
             max_tokens: Máximo de tokens
             force_json: Si es True, fuerza respuesta en JSON válido
 
@@ -55,9 +59,18 @@ class OllamaClient:
             "stream": False,
             "options": {
                 "temperature": temperature,
+                "top_p": top_p,
+                "repeat_penalty": repeat_penalty,
                 "num_predict": max_tokens
             }
         }
+
+        # Añadir opciones top_p y repeat_penalty si no son None
+        if top_p is not None:
+            payload["options"]["top_p"] = top_p
+
+        if repeat_penalty is not None:
+            payload["options"]["repeat_penalty"] = repeat_penalty
 
         # Forzar formato JSON si se solicita
         if force_json:
@@ -156,44 +169,59 @@ class OllamaClient:
                 "events": []
             }
     
-    def analyze_sentiment(self, text: str, context: Optional[str] = None) -> Dict:
+    def analyze_sentiment(
+        self,
+        text: str,
+        context: Optional[str] = None,
+        use_reference_prompt: bool = True
+    ) -> Dict:
         """
         Analiza el sentimiento de un texto.
-        
+
         Args:
             text: Texto a analizar
-            context: Contexto adicional (opcional)
-            
+            context: Contexto de noticias de referencia similares (opcional)
+            use_reference_prompt: Si True y hay contexto, usa prompt especializado
+                                  para noticias de referencia
+
         Returns:
             Diccionario con análisis de sentimiento
         """
-        from src.llm.prompts import SENTIMENT_ANALYSIS_PROMPT
-        
         model = settings.OLLAMA_MODEL_SENTIMENT
-        
-        # Construir prompt con contexto si existe
-        if context:
-            full_text = f"Contexto:\n{context}\n\nTexto a analizar:\n{text}"
+
+        # Seleccionar prompt según si hay contexto de referencia
+        if context and use_reference_prompt:
+            # Usar prompt especializado para contexto de noticias de referencia
+            from src.llm.prompts import SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT
+            prompt = SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT.format(
+                context=context,
+                text=text
+            )
+            logger.info(
+                f"Analizando sentimiento con modelo {model} "
+                f"(CON contexto de referencia: {len(context)} chars)"
+            )
         else:
-            full_text = text
-        
-        prompt = SENTIMENT_ANALYSIS_PROMPT.format(text=full_text)
-        
-        logger.info(f"Analizando sentimiento con modelo {model}")
-        
+            # Usar prompt básico sin contexto
+            from src.llm.prompts import SENTIMENT_ANALYSIS_PROMPT
+            prompt = SENTIMENT_ANALYSIS_PROMPT.format(text=text)
+            logger.info(f"Analizando sentimiento con modelo {model} (sin contexto)")
+
         response = self._make_request(
             model=model,
             prompt=prompt,
-            temperature=0.5,
+            temperature=0.2,  # Baja temperatura para análisis consistente
+            top_p=0.9,
+            repeat_penalty=1.1,
             force_json=True  # Forzar JSON válido
         )
-        
+
         # Parsear respuesta JSON
         try:
             sentiment = self._parse_json_response(response)
             logger.debug(f"Sentimiento: {sentiment}")
             return sentiment
-            
+
         except json.JSONDecodeError as e:
             logger.error(f"Error parseando JSON de sentimiento: {e}")
             logger.error(f"Respuesta cruda: {response}")

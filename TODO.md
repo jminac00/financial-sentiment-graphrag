@@ -5,6 +5,9 @@
     - Revisar el fichero commands.py y dejar claro qué funcionalidades quiero que tenga.
     - Revisar el .env y eliminar todo lo innecesario, y refactorizar el código para usar lo mencionado pero ignorado
     - Hacer vídeo, memoria (README.md), demostración de funcionamiento, entregar también análisis críticos.
+    - Añadir comprobaciones de seguridad, rate limits para la API, y otras medidas de seguridad recomendadas.
+    - Actualizar el .dump con el grafo de conocimiento creado con las noticias de referencia.
+    - Actualizar el grafo para añadir a las noticias el hash.
 
 
 ### Futuras mejoras:

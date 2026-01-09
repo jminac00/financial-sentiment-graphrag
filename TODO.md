@@ -8,6 +8,7 @@
     - Añadir comprobaciones de seguridad, rate limits para la API, y otras medidas de seguridad recomendadas.
     - Actualizar el .dump con el grafo de conocimiento creado con las noticias de referencia.
     - Actualizar el grafo para añadir a las noticias el hash.
+    - Arreglar el script de hacer/restaurar backup de Neo4j
 
 
 ### Futuras mejoras:

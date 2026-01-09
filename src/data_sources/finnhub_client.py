@@ -9,12 +9,12 @@ Este módulo maneja:
 """
 
 import finnhub
-import time
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional
 from src.config.settings import settings
 from src.graph.neo4j_manager import Neo4jManager
 from src.processors.entity_extractor import EntityExtractor
+from src.processors.news_processor import NewsProcessor
 from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -37,6 +37,9 @@ class FinnhubClient:
 
         # Inicializar cliente oficial de Finnhub
         self.client = finnhub.Client(api_key=self.api_key)
+
+        # Caché de empresas para evitar consultas repetidas
+        self._company_info_cache = {}
 
         logger.info("FinnhubClient inicializado con librería oficial")
     
@@ -127,6 +130,7 @@ class FinnhubClient:
     def get_company_info(self, ticker: str) -> Optional[Dict]:
         """
         Obtiene información de una empresa usando company_profile2 de Finnhub.
+        Usa caché para evitar consultas repetidas.
 
         Args:
             ticker: Ticker de la empresa
@@ -134,6 +138,12 @@ class FinnhubClient:
         Returns:
             Dict con {'ticker', 'name', 'sector'} o None si falla
         """
+        # Verificar caché primero
+        ticker_upper = ticker.upper()
+        if ticker_upper in self._company_info_cache:
+            logger.debug(f"✓ Usando caché para empresa {ticker_upper}")
+            return self._company_info_cache[ticker_upper]
+
         try:
             logger.debug(f"Obteniendo información de empresa para {ticker}...")
 
@@ -152,11 +162,16 @@ class FinnhubClient:
 
             logger.debug(f"✓ Info obtenida: {name} - Sector: {sector}")
 
-            return {
-                'ticker': ticker.upper(),
+            result = {
+                'ticker': ticker_upper,
                 'name': name,
                 'sector': sector
             }
+
+            # Guardar en caché
+            self._company_info_cache[ticker_upper] = result
+
+            return result
 
         except Exception as e:
             logger.error(f"✗ Error obteniendo info de '{ticker}': {e}")
@@ -206,186 +221,41 @@ class FinnhubClient:
             logger.debug(f"✓ Ticker '{ticker}' validado correctamente")
 
         return self.company_news(ticker, _from=from_date, to=to_date)
-    
+
     def process_and_save_news(
         self,
         news_list: List[Dict],
         ticker: str,
         neo4j: Neo4jManager,
-        extractor: EntityExtractor
+        extractor: EntityExtractor,
+        use_parallel: bool = True
     ) -> Dict:
         """
         Procesa noticias de Finnhub con LLM y guarda en Neo4j.
-        
+        Delega el procesamiento a NewsProcessor.
+
         Args:
             news_list: Lista de noticias crudas de Finnhub
             ticker: Ticker de la empresa principal
             neo4j: Instancia de Neo4jManager
             extractor: Instancia de EntityExtractor
-            
+            use_parallel: Si True, usa procesamiento paralelo (default: True)
+
         Returns:
             Diccionario con estadísticas del procesamiento
         """
-        logger.info(f"Procesando {len(news_list)} noticias de Finnhub...")
-        
-        stats = {
-            'total_processed': 0,
-            'total_errors': 0,
-            'companies_extracted': set(),
-            'events_extracted': 0,
-            'avg_confidence': []
-        }
-        
-        for idx, news_item in enumerate(news_list, 1):
-            try:
-                # 1. Extraer datos de Finnhub
-                headline = news_item.get('headline', '')
-                summary = news_item.get('summary', '')
-                published_timestamp = news_item.get('datetime', int(time.time()))
-                source = news_item.get('source', 'finnhub')
-                
-                # Combinar headline y summary
-                text = f"{headline}. {summary}" if summary else headline
-                
-                if not text.strip():
-                    logger.warning(f"Noticia {idx} sin texto, saltando...")
-                    continue
-                
-                # Convertir timestamp a ISO format
-                published_date = datetime.fromtimestamp(published_timestamp).isoformat()
-                
-                logger.debug(f"Procesando noticia {idx}/{len(news_list)}: {headline[:50]}...")
-                
-                # 2. Analizar sentimiento con LLM
-                sentiment_analysis = extractor.ollama.analyze_sentiment(text)
-                
-                sentiment = sentiment_analysis.get('sentiment', 'neutral')
-                sentiment_score = sentiment_analysis.get('score', 0.0)
-                confidence_score = sentiment_analysis.get('confidence', 0.0)
-                
-                # 3. Extraer entidades (empresas y eventos)
-                entities = extractor.extract(text)
-                
-                # 4. Crear noticia en Neo4j
-                news_id = neo4j.create_news(
-                    text=text,
-                    sentiment=sentiment,
-                    sentiment_score=sentiment_score,
-                    confidence_score=confidence_score,
-                    source=f"finnhub_{source}",
-                    published_date=published_date,
-                    is_reference=False  # Es noticia ACTUAL, no referencia
-                )
-                
-                # 5. Asegurar que el ticker principal esté en las empresas
-                companies = entities.get('companies', [])
-                ticker_found = any(c.get('ticker', '').upper() == ticker.upper() for c in companies)
-                
-                if not ticker_found:
-                    # Agregar el ticker principal si no está
-                    companies.append({
-                        'ticker': ticker.upper(),
-                        'name': ticker.upper()  # Nombre genérico
-                    })
-                
-                # 6. Procesar empresas
-                for company in companies:
-                    company_ticker = company.get('ticker', '').strip()
-                    company_name = company.get('name', '').strip()
-                    company_sector = company.get('sector', '').strip()
-                    
-                    if not company_ticker or len(company_ticker) < 1:
-                        continue
-                    
-                    try:
-                        # Crear/actualizar empresa
-                        neo4j.create_company(
-                            ticker=company_ticker,
-                            name=company_name or company_ticker,
-                            sector=company_sector
-                        )
-                        
-                        # Vincular noticia con empresa
-                        neo4j.link_news_to_company(
-                            news_id=news_id,
-                            company_ticker=company_ticker,
-                            context=text[:200]
-                        )
-                        
-                        stats['companies_extracted'].add(company_ticker)
-                        
-                    except Exception as e:
-                        logger.warning(f"Error vinculando empresa {company_ticker}: {e}")
-                
-                # 7. Procesar eventos
-                for event in entities.get('events', []):
-                    event_type = event.get('type', 'general').strip()
-                    event_desc = event.get('description', '').strip()
-                    
-                    if not event_desc:
-                        continue
-                    
-                    try:
-                        # Crear evento
-                        event_id = neo4j.create_event(
-                            event_type=event_type,
-                            description=event_desc
-                        )
-                        
-                        # Vincular noticia con evento
-                        neo4j.link_news_to_event(
-                            news_id=news_id,
-                            event_id=event_id
-                        )
-                        
-                        # Vincular evento con empresas afectadas
-                        for company in companies:
-                            company_ticker = company.get('ticker', '').strip()
-                            if company_ticker and len(company_ticker) > 0:
-                                try:
-                                    neo4j.link_event_to_company(
-                                        event_id=event_id,
-                                        company_ticker=company_ticker,
-                                        impact=sentiment
-                                    )
-                                except Exception as e:
-                                    logger.debug(f"Error vinculando evento a empresa: {e}")
-                        
-                        stats['events_extracted'] += 1
-                        
-                    except Exception as e:
-                        logger.warning(f"Error procesando evento: {e}")
-                
-                stats['avg_confidence'].append(confidence_score)
-                stats['total_processed'] += 1
-                
-                # Pausa para no saturar Ollama
-                time.sleep(0.1)
-                
-            except Exception as e:
-                logger.error(f"Error procesando noticia {idx}: {e}")
-                stats['total_errors'] += 1
-        
-        # Calcular promedio de confidence
-        if stats['avg_confidence']:
-            avg_conf = sum(stats['avg_confidence']) / len(stats['avg_confidence'])
-            stats['avg_confidence'] = avg_conf
-        else:
-            stats['avg_confidence'] = 0.0
-        
-        logger.info(f"✓ Procesadas {stats['total_processed']} noticias de Finnhub")
-        logger.info(f"  Empresas extraídas: {len(stats['companies_extracted'])}")
-        logger.info(f"  Eventos extraídos: {stats['events_extracted']}")
-        logger.info(f"  Confidence promedio: {stats['avg_confidence']:.3f}")
-        
-        return stats
+        # Crear procesador de noticias
+        processor = NewsProcessor(neo4j, extractor, finnhub_client=self)
+
+        # Delegar al procesador
+        return processor.process_and_save_news(news_list, ticker, use_parallel=use_parallel)
     
     def fetch_and_process_company_news(
         self,
         ticker: str,
         neo4j: Neo4jManager,
         extractor: EntityExtractor,
-        days_back: int = 7
+        days_back: int = 4
     ) -> Dict:
         """
         Función todo-en-uno: Obtiene de Finnhub, procesa con LLM y guarda en Neo4j.
@@ -400,11 +270,16 @@ class FinnhubClient:
             Diccionario con estadísticas y noticias procesadas
         """
         logger.info(f"Fetch and process: {ticker} (últimos {days_back} días)")
-        
+
         # 1. Obtener noticias de Finnhub
-        # TODO: Limitar a obtener las 10 últimas noticias, para evitar una espera larga
         news_list = self.get_company_news(ticker=ticker, days_back=days_back)
-        
+
+        # Aplicar límite configurable
+        max_news = settings.MAX_NEWS_TO_PROCESS
+        if len(news_list) > max_news:
+            logger.info(f"Limitando noticias de {len(news_list)} a {max_news}")
+            news_list = news_list[:max_news]
+
         if not news_list:
             logger.warning(f"No se encontraron noticias de Finnhub para {ticker}")
             return {
@@ -418,7 +293,8 @@ class FinnhubClient:
             news_list=news_list,
             ticker=ticker,
             neo4j=neo4j,
-            extractor=extractor
+            extractor=extractor,
+            use_parallel=False # Desactivar paralelo para fetch_and_process, activar si dispones de buen hardware
         )
         
         return {

@@ -139,11 +139,12 @@ class Neo4jManager:
         confidence_score: float,
         source: str = "initial_dataset",
         published_date: Optional[str] = None,
-        is_reference: bool = True
+        is_reference: bool = True,
+        news_hash: Optional[str] = None
     ) -> str:
         """
         Crea un nodo de noticia.
-        
+
         Args:
             text: Texto de la noticia
             sentiment: Sentimiento ('positive', 'negative', 'neutral')
@@ -152,19 +153,24 @@ class Neo4jManager:
             source: Fuente de la noticia
             published_date: Fecha de publicación (ISO format) o None para usar fecha genérica
             is_reference: Es noticia de referencia profesional?
-            
+            news_hash: Hash único para deduplicación (opcional)
+
         Returns:
             ID del nodo creado
         """
         news_id = str(uuid.uuid4())
-        
+
         # Si no hay published_date, usar fecha genérica para referencia
         if published_date is None:
             if is_reference:
                 published_date = "2023-01-01T00:00:00Z"
             else:
                 published_date = datetime.now().isoformat()
-        
+
+        # Si no hay hash, generar uno por defecto basado en el ID
+        if news_hash is None:
+            news_hash = news_id
+
         parameters = {
             "id": news_id,
             "text": text,
@@ -174,9 +180,10 @@ class Neo4jManager:
             "source": source,
             "published_date": published_date,
             "processed_date": datetime.now().isoformat(),
-            "is_reference": is_reference
+            "is_reference": is_reference,
+            "hash": news_hash
         }
-        
+
         self.execute_write(CypherQueries.CREATE_NEWS, parameters)
         logger.debug(f"Noticia creada: {news_id} (ref={is_reference}, conf={confidence_score:.2f})")
         

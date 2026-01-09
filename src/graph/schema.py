@@ -16,6 +16,7 @@ CONSTRAINTS = [
     "CREATE INDEX news_published_date IF NOT EXISTS FOR (n:News) ON (n.published_date)",
     "CREATE INDEX news_is_reference IF NOT EXISTS FOR (n:News) ON (n.is_reference)",
     "CREATE INDEX news_source IF NOT EXISTS FOR (n:News) ON (n.source)",
+    "CREATE INDEX news_hash IF NOT EXISTS FOR (n:News) ON (n.hash)",
     "CREATE INDEX company_name IF NOT EXISTS FOR (c:Company) ON (c.name)",
     "CREATE INDEX company_ticker IF NOT EXISTS FOR (c:Company) ON (c.ticker)",
     "CREATE INDEX company_sector IF NOT EXISTS FOR (c:Company) ON (c.sector)",
@@ -38,7 +39,8 @@ class CypherQueries:
         source: $source,
         published_date: datetime($published_date),
         processed_date: datetime($processed_date),
-        is_reference: $is_reference
+        is_reference: $is_reference,
+        hash: $hash
     })
     RETURN n
     """
@@ -106,7 +108,12 @@ class CypherQueries:
     MATCH (c:Company {ticker: $ticker})
     RETURN c
     """
-    
+
+    CHECK_NEWS_EXISTS = """
+    MATCH (n:News {hash: $news_hash})
+    RETURN count(n) > 0 as exists
+    """
+
     GET_COMPANIES_BY_SECTOR = """
     MATCH (c:Company {sector: $sector})
     RETURN c
@@ -121,7 +128,7 @@ class CypherQueries:
     LIMIT $limit
     """
     
-    # NUEVO: Filtrar por tipo de noticia (referencia vs actual)
+    # Filtrar por tipo de noticia (referencia vs actual)
     GET_REFERENCE_NEWS_BY_COMPANY = """
     MATCH (n:News)-[:MENTIONS]->(c:Company {ticker: $ticker})
     WHERE n.is_reference = true
@@ -283,9 +290,10 @@ class NodeProperties:
         "sentiment_score",     # float (-1 to 1)
         "confidence_score",    # float (0 to 1) - NUEVO
         "source",              # string ('initial_dataset', 'finnhub', etc.)
-        "published_date",      # datetime - NUEVO: Fecha real de publicación
+        "published_date",      # datetime - Fecha real de publicación
         "processed_date",      # datetime - Fecha de procesamiento
-        "is_reference"         # boolean - NUEVO: Es noticia de referencia profesional?
+        "is_reference",        # boolean - Es noticia de referencia profesional?
+        "hash"                 # string - Hash único para deduplicación
     ]
     
     COMPANY = [

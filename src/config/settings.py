@@ -83,8 +83,11 @@ class Settings:
     # Procesamiento de noticias
     NEWS_LOOKBACK_DAYS: int = int(os.getenv("NEWS_LOOKBACK_DAYS", "7"))
     NEWS_BATCH_SIZE: int = int(os.getenv("NEWS_BATCH_SIZE", "10"))
-    MAX_NEWS_PER_COMPANY: int = int(os.getenv("MAX_NEWS_PER_COMPANY", "20"))
-    
+
+    # Procesamiento paralelo de noticias
+    NEWS_PROCESSING_WORKERS: int = int(os.getenv("NEWS_PROCESSING_WORKERS", "2"))
+    MAX_NEWS_TO_PROCESS: int = int(os.getenv("MAX_NEWS_TO_PROCESS", "20"))
+
     # Sentimiento
     SENTIMENT_THRESHOLD_POSITIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_POSITIVE", "0.3"))
     SENTIMENT_THRESHOLD_NEGATIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_NEGATIVE", "-0.3"))

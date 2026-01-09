@@ -16,7 +16,7 @@ console = Console()
 logger = setup_logger(__name__)
 
 
-def analyze_command(ticker: str, days: int = 7):
+def analyze_command(ticker: str, days: int = 4):
     """
     Comando: Analiza una empresa.
     
@@ -34,7 +34,7 @@ def analyze_command(ticker: str, days: int = 7):
     try:
         # Ejecutar análisis
         with console.status(f"[bold green]Recuperando datos de {ticker}..."):
-            result = query_engine.analyze_company(ticker)
+            result = query_engine.analyze_company(ticker, days_back=days)
         
         # Verificar errores
         if "error" in result:

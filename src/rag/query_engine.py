@@ -50,7 +50,7 @@ class QueryEngine:
     def analyze_company(
         self,
         ticker: str,
-        days_back: int = 7,
+        days_back: int = 4,
         force_refresh: bool = False
     ) -> Dict:
         """

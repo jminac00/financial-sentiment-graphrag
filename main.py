@@ -30,7 +30,7 @@ def cli():
 
 @cli.command()
 @click.option('--ticker', '-t', required=True, help='Símbolo de la empresa (ej: AAPL)')
-@click.option('--days', '-d', default=7, help='Días de histórico a analizar')
+@click.option('--days', '-d', default=4, help='Días de histórico a analizar')
 def analyze(ticker: str, days: int):
     """Analiza el sentimiento de una empresa específica."""
     console.print(Panel(

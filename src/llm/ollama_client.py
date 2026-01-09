@@ -21,7 +21,8 @@ class OllamaClient:
             host: URL del servidor Ollama (usa settings si no se especifica)
         """
         self.host = host or settings.OLLAMA_HOST
-        self.timeout = 180  # 3 minutos timeout para modelos cloud grandes
+        self.timeout = 180  
+        # 3 minutos
         
     def _make_request(
         self,

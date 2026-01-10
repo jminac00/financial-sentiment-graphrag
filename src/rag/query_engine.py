@@ -51,7 +51,7 @@ class QueryEngine:
         self,
         ticker: str,
         days_back: int = 4,
-        force_refresh: bool = False
+        force_refresh: bool = True
     ) -> Dict:
         """
         Analiza el sentimiento actual de una empresa.

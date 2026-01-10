@@ -8,19 +8,19 @@ Usa prompts centralizados de src/llm/prompts.py y LLMs de src/llm/llamaindex_llm
 
 from typing import Any, Dict, List, Sequence
 
-from llama_index.core import StorageContext
-from llama_index.core.indices.knowledge_graph import KnowledgeGraphIndex
+from llama_index.core import StorageContext, Settings, load_index_from_storage
 from llama_index.core.schema import NodeWithScore
 from llama_index.graph_stores.neo4j import Neo4jGraphStore
 
 from src.config.settings import settings
 from src.llm.llamaindex_llm import get_llamaindex_models
-from src.llm.prompts import build_graphrag_prompt, GRAPHRAG_QUERY_PROMPT
+from src.llm.prompts import build_graphrag_prompt
 from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
 DEFAULT_TOP_K = settings.LLAMAINDEX_RETRIEVER_TOP_K
+REFERENCE_INDEX_PATH = settings.CACHE_DIR / "reference_index"
 
 
 class GraphRAGPipeline:
@@ -29,17 +29,17 @@ class GraphRAGPipeline:
     def __init__(self) -> None:
         """
         Inicializa el pipeline GraphRAG.
-        
+
         Configura:
-        - Neo4jGraphStore (conexión al grafo)
-        - LLM de Ollama (para generación de respuestas)
-        - Modelo de embeddings (para búsqueda semántica)
-        - KnowledgeGraphIndex (índice sobre el grafo)
+        - Neo4jGraphStore (conexion al grafo)
+        - LLM de Ollama (para generacion de respuestas)
+        - Modelo de embeddings (para busqueda semantica)
+        - VectorStoreIndex (indice de noticias de referencia)
         """
-        logger.info("="*60)
+        logger.info("=" * 60)
         logger.info("Inicializando GraphRAG Pipeline")
-        logger.info("="*60)
-        
+        logger.info("=" * 60)
+
         # 1. Configurar Neo4j graph store
         logger.info("Paso 1/4: Configurando Neo4j GraphStore")
         try:
@@ -49,59 +49,84 @@ class GraphRAGPipeline:
                 url=settings.NEO4J_URI,
                 database=settings.NEO4J_DATABASE,
             )
-            logger.info("✓ Neo4j GraphStore configurado: uri=%s, database=%s", 
-                       settings.NEO4J_URI, settings.NEO4J_DATABASE)
+            logger.info(
+                "Neo4j GraphStore configurado: uri=%s, database=%s",
+                settings.NEO4J_URI,
+                settings.NEO4J_DATABASE,
+            )
         except Exception as e:
-            logger.error("✗ Error configurando Neo4j GraphStore: %s", e)
+            logger.error("Error configurando Neo4j GraphStore: %s", e)
             raise
-        
-        # 2. Configurar LLM y Embeddings usando módulo centralizado
+
+        # 2. Configurar LLM y Embeddings usando modulo centralizado
         logger.info("Paso 2/4: Inicializando LLM y Embeddings (Ollama)")
         try:
             self.llm, self.embed_model = get_llamaindex_models(
-                llm_model_type="sentiment",  # Usa modelo de sentiment para GraphRAG
+                llm_model_type="sentiment",
                 host=settings.OLLAMA_HOST,
             )
-            logger.info("✓ LLM y Embeddings inicializados correctamente")
+            # Set global settings for LlamaIndex
+            Settings.llm = self.llm
+            Settings.embed_model = self.embed_model
+            logger.info("LLM y Embeddings inicializados correctamente")
         except Exception as e:
-            logger.error("✗ Error inicializando LLM/Embeddings: %s", e)
+            logger.error("Error inicializando LLM/Embeddings: %s", e)
             raise
-        
+
         # 3. Crear storage context con graph store
         logger.info("Paso 3/4: Creando StorageContext")
         try:
-            storage_context = StorageContext.from_defaults(graph_store=self.graph_store)
-            logger.info("✓ StorageContext creado")
+            self._storage_context = StorageContext.from_defaults(graph_store=self.graph_store)
+            logger.info("StorageContext creado")
         except Exception as e:
-            logger.error("✗ Error creando StorageContext: %s", e)
+            logger.error("Error creando StorageContext: %s", e)
             raise
-        
-        # 4. Crear KnowledgeGraphIndex con LLM y embed_model explícitos
-        logger.info("Paso 4/4: Creando KnowledgeGraphIndex")
+
+        # 4. Cargar VectorStoreIndex de noticias de referencia
+        logger.info("Paso 4/4: Cargando indice de noticias de referencia")
         try:
-            self.index = KnowledgeGraphIndex(
-                storage_context=storage_context,
-                llm=self.llm,
-                embed_model=self.embed_model,
-            )
-            logger.info("✓ KnowledgeGraphIndex creado")
+            self._reference_index = self._load_reference_index()
+            logger.info("Indice de referencia cargado")
             logger.info("  - Estrategia de retrieval: %s", settings.LLAMAINDEX_RETRIEVER_STRATEGY)
             logger.info("  - Top K por defecto: %d", DEFAULT_TOP_K)
+        except FileNotFoundError as e:
+            logger.warning("Indice de referencia no encontrado: %s", e)
+            logger.warning("  Ejecuta: python scripts/build_reference_index.py")
+            self._reference_index = None
         except Exception as e:
-            logger.error("✗ Error creando KnowledgeGraphIndex: %s", e)
-            raise
-        
-        logger.info("="*60)
-        logger.info("✓ GraphRAG Pipeline inicializado correctamente")
-        logger.info("="*60)
+            logger.error("Error cargando indice de referencia: %s", e)
+            self._reference_index = None
+
+        logger.info("=" * 60)
+        logger.info("GraphRAG Pipeline inicializado")
+        logger.info("=" * 60)
+
+    def _load_reference_index(self):
+        """
+        Carga el VectorStoreIndex de noticias de referencia.
+
+        Returns:
+            VectorStoreIndex cargado desde disco
+
+        Raises:
+            FileNotFoundError: Si el indice no existe
+        """
+        if not REFERENCE_INDEX_PATH.exists():
+            raise FileNotFoundError(
+                f"Indice no encontrado en {REFERENCE_INDEX_PATH}. "
+                "Ejecuta: python scripts/build_reference_index.py"
+            )
+
+        storage_context = StorageContext.from_defaults(persist_dir=str(REFERENCE_INDEX_PATH))
+        return load_index_from_storage(storage_context)
 
     def retrieve_subgraph(self, question: str, top_k: int = DEFAULT_TOP_K) -> List[NodeWithScore]:
         """
-        Recupera subgrafos relevantes usando el índice de LlamaIndex.
+        Recupera subgrafos relevantes usando el VectorStoreIndex de LlamaIndex.
 
         Args:
             question: Pregunta del usuario
-            top_k: Número de nodos a recuperar
+            top_k: Numero de nodos a recuperar
 
         Returns:
             Lista de nodos con score de relevancia
@@ -109,20 +134,16 @@ class GraphRAGPipeline:
         logger.info("Recuperando subgrafos relevantes del grafo...")
         logger.debug("  Query: %s", question)
         logger.debug("  Top K: %d", top_k)
-        logger.debug("  Estrategia: %s", settings.LLAMAINDEX_RETRIEVER_STRATEGY)
+
+        if self._reference_index is None:
+            logger.warning("Indice de referencia no disponible")
+            return []
 
         try:
-            # Configurar retriever con parámetros
-            retriever_kwargs: Dict[str, Any] = {"similarity_top_k": top_k}
-
-            # Solo agregar retriever_mode si no es 'similarity' (que es el default)
-            if settings.LLAMAINDEX_RETRIEVER_STRATEGY != "similarity":
-                retriever_kwargs["retriever_mode"] = settings.LLAMAINDEX_RETRIEVER_STRATEGY
-
-            retriever = self.index.as_retriever(**retriever_kwargs)
+            retriever = self._reference_index.as_retriever(similarity_top_k=top_k)
             nodes = retriever.retrieve(question)
 
-            logger.info("✓ Recuperados %d nodos del grafo", len(nodes))
+            logger.info("Recuperados %d nodos del grafo", len(nodes))
 
             # Log detalles de nodos recuperados (solo en DEBUG)
             if logger.level <= 10:  # DEBUG level
@@ -133,7 +154,7 @@ class GraphRAGPipeline:
             return nodes
 
         except Exception as e:
-            logger.error("✗ Error recuperando subgrafos: %s", e)
+            logger.error("Error recuperando subgrafos: %s", e)
             raise
 
     def retrieve_similar_reference_news(
@@ -142,19 +163,18 @@ class GraphRAGPipeline:
         top_k: int = 5
     ) -> List[Dict[str, Any]]:
         """
-        Busca noticias de referencia semánticamente similares usando LlamaIndex.
+        Busca noticias de referencia semanticamente similares usando LlamaIndex.
 
         IMPORTANTE:
         - Busca en TODAS las empresas, no solo la mencionada
-        - Filtra SOLO noticias con is_reference=true
-        - Excluye otros tipos de nodos (Company, Event)
+        - El indice ya contiene solo noticias con is_reference=true
 
         Esto permite que una noticia sobre layoffs en Microsoft ayude a analizar
         una noticia similar sobre layoffs en Google.
 
         Args:
             news_text: Texto de la noticia a analizar
-            top_k: Número de noticias similares a recuperar
+            top_k: Numero de noticias similares a recuperar
 
         Returns:
             Lista de noticias de referencia con sentiment, score, similitud
@@ -163,17 +183,15 @@ class GraphRAGPipeline:
         logger.debug("  Texto (preview): %s...", news_text[:100])
         logger.debug("  Top K solicitado: %d", top_k)
 
+        if self._reference_index is None:
+            logger.warning("Indice de referencia no disponible")
+            return []
+
         try:
-            # Recuperar más nodos para poder filtrar después (3x para compensar filtrado)
-            retriever = self.index.as_retriever(
-                similarity_top_k=top_k * 3,
-                retriever_mode="similarity"
-            )
-
+            retriever = self._reference_index.as_retriever(similarity_top_k=top_k)
             nodes = retriever.retrieve(news_text)
-            logger.debug("  Nodos recuperados del grafo: %d", len(nodes))
+            logger.debug("  Nodos recuperados: %d", len(nodes))
 
-            # FILTRAR: Solo noticias de referencia (is_reference=true)
             reference_news: List[Dict[str, Any]] = []
 
             for node_with_score in nodes:
@@ -187,29 +205,15 @@ class GraphRAGPipeline:
                 elif hasattr(node, "text"):
                     content = str(getattr(node, "text", ""))
 
-                # Verificar que es noticia de referencia
-                is_reference = metadata.get("is_reference", False)
+                reference_news.append({
+                    "text": content[:500],
+                    "sentiment": metadata.get("sentiment"),
+                    "similarity_score": node_with_score.score or 0.0,
+                    "companies": metadata.get("companies", []),
+                    "source": "reference_index"
+                })
 
-                # También verificar en el contenido si tiene formato de noticia
-                # (el nodo debe tener texto sustancial, no solo relaciones)
-                if not content or len(content) < 20:
-                    continue
-
-                # Si el nodo tiene is_reference=true explícitamente, usarlo
-                # De lo contrario, verificar si parece ser una noticia de referencia
-                if is_reference or metadata.get("source", "").startswith("initial_dataset"):
-                    reference_news.append({
-                        "text": content[:500],  # Limitar texto
-                        "sentiment": metadata.get("sentiment"),
-                        "similarity_score": node_with_score.score or 0.0,
-                        "companies": metadata.get("companies", []),
-                        "source": metadata.get("source", "unknown")
-                    })
-
-                    if len(reference_news) >= top_k:
-                        break
-
-            logger.info("✓ Encontradas %d noticias de referencia similares", len(reference_news))
+            logger.info("Encontradas %d noticias de referencia similares", len(reference_news))
 
             # Log detalles de noticias encontradas
             for idx, news in enumerate(reference_news, 1):
@@ -224,7 +228,7 @@ class GraphRAGPipeline:
             return reference_news
 
         except Exception as e:
-            logger.error("✗ Error buscando noticias de referencia: %s", e)
+            logger.error("Error buscando noticias de referencia: %s", e)
             return []
 
     def build_context(self, nodes: Sequence[NodeWithScore]) -> str:

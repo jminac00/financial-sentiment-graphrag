@@ -46,6 +46,7 @@ models/
 cache/
 *.db
 .cache/
+.claude/
 
 # Dependencies
 node_modules/

@@ -17,8 +17,8 @@ from src.config.settings import settings
 from src.data_sources.finnhub_client import finnhub_client
 from src.graph.neo4j_manager import neo4j_manager
 from src.processors.entity_extractor import EntityExtractor
-from src.rag.graph_rag_pipeline import query_graph_rag
 from src.rag.retriever_manual import retriever
+from src.llm.ollama_client import ollama_client
 from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -101,7 +101,7 @@ class QueryEngine:
 
                 # 3. Verificar si el ticker resuelto es diferente al original
                 if resolved_ticker.upper() != ticker.upper():
-                    logger.warning(f"⚠️ Ticker '{ticker}' no encontrado. Ticker sugerido: '{resolved_ticker}' - {validated_info.get('description', '')}")
+                    logger.warning(f"⚠️ Ticker '{ticker}' no encontrado. Ticker sugerido: '{resolved_ticker}' - {validated_info.get('name', '')}")
 
                     # 4. CRÍTICO: Verificar si el ticker resuelto ya existe en Neo4j
                     company = self.neo4j.get_company_by_ticker(resolved_ticker)
@@ -162,8 +162,8 @@ class QueryEngine:
                 logger.info(f"✓ Empresa {ticker} encontrada en Neo4j")
             
             # 2. Obtener/Actualizar noticias ACTUALES de Finnhub
-            logger.info("\n[1/5] Obteniendo noticias actuales de Finnhub...")
-            
+            logger.info("\n[1/4] Obteniendo noticias actuales de Finnhub...")
+
             if force_refresh or not self._has_recent_cache(ticker, hours=4):
                 finnhub_result = self.finnhub.fetch_and_process_company_news(
                     ticker=ticker,
@@ -174,80 +174,70 @@ class QueryEngine:
                 logger.info(f"✓ Procesadas {finnhub_result['news_count']} noticias de Finnhub")
             else:
                 logger.info(f"✓ Usando noticias actuales en caché (< 4 horas)")
-            
-            # 3. Recuperar noticias de REFERENCIA del grafo
-            logger.info("\n[2/5] Recuperando noticias de REFERENCIA del grafo...")
-            reference_news = self.neo4j.get_reference_news_by_company(
-                ticker=ticker,
-                limit=50
-            )
-            logger.info(f"✓ Recuperadas {len(reference_news)} noticias de referencia")
-            
-            # 4. Recuperar noticias ACTUALES del grafo
-            logger.info("\n[3/5] Recuperando noticias ACTUALES del grafo...")
+
+            # 3. Recuperar noticias ACTUALES del grafo
+            logger.info("\n[2/4] Recuperando noticias ACTUALES del grafo...")
             current_news = self.neo4j.get_current_news_by_company(
                 ticker=ticker,
                 days_back=days_back,
                 limit=50
             )
             logger.info(f"✓ Recuperadas {len(current_news)} noticias actuales")
-            
+
             if not current_news:
                 logger.warning("No hay noticias actuales para analizar")
                 return {
                     "error": f"No se encontraron noticias actuales de {ticker} en los últimos {days_back} días",
                     "ticker": ticker
                 }
-            
-            # 5. Análisis con GraphRAG
-            logger.info("\n[4/5] Ejecutando análisis GraphRAG...")
-            
-            # Construir pregunta para GraphRAG
-            question = f"Analiza el sentimiento actual de {ticker} basándote en las noticias recientes"
-            
-            ### TODO: Revisar esta parte para asegurar que GraphRAG usa BOTH current_news y reference_news como contexto.
-            
-            # GraphRAG recuperará automáticamente subgrafos relevantes
-            # que incluyen tanto noticias actuales como de referencia
-            graphrag_result = query_graph_rag(
-                question=question,
-                top_k=settings.LLAMAINDEX_RETRIEVER_TOP_K,
-                prompt_type="historical"
+
+            # 4. Calcular sentimiento global ponderado
+            logger.info("\n[3/4] Calculando sentimiento global ponderado...")
+            weighted_result = self._calculate_weighted_sentiment(current_news)
+
+            logger.info(f"✓ Sentimiento global: {weighted_result['global_sentiment']}")
+            logger.info(f"  Score: {weighted_result['global_sentiment_score']}")
+            logger.info(f"  Confidence: {weighted_result['global_confidence_score']}")
+            logger.info(f"  Distribución: {weighted_result['distribution']}")
+
+            # 5. Generar explicación con LLM
+            logger.info("\n[4/4] Generando explicación con LLM...")
+
+            explanation = ollama_client.generate_sentiment_explanation(
+                ticker=ticker,
+                sentiment=weighted_result['global_sentiment'],
+                score=weighted_result['global_sentiment_score'],
+                confidence=weighted_result['global_confidence_score'],
+                top_news=weighted_result['top_news'],
+                distribution=weighted_result['distribution']
             )
-            
-            logger.info(f"✓ Análisis GraphRAG completado")
-            logger.info(f"  Nodos recuperados: {graphrag_result['nodes_retrieved']}")
-            
-            # 6. Estadísticas y contexto adicional
-            logger.info("\n[5/5] Calculando estadísticas y contexto...")
-            
-            # Estadísticas de noticias actuales
-            current_stats = self._calculate_news_stats(current_news)
-            
+
+            logger.info("✓ Explicación generada")
+
+            # 6. Contexto adicional
             # Empresas relacionadas (co-mencionadas)
             related_companies = retriever.get_related_companies(ticker, limit=5)
-            
+
             # Eventos recientes
             recent_events = retriever.get_company_events(ticker, limit=5)
-            
+
             # 7. Resultado final
             result = {
                 "ticker": ticker,
                 "company_name": company.get('name', ticker) if company else ticker,
-                "analysis": graphrag_result['answer'],
-                "context_stats": {
-                    "total_news_current": len(current_news),
-                    "total_news_reference": len(reference_news),
-                    "avg_sentiment": current_stats['avg_sentiment'],
-                    "avg_confidence": current_stats['avg_confidence'],
-                    "distribution": current_stats['distribution']
+                "global_sentiment": {
+                    "sentiment": weighted_result['global_sentiment'],
+                    "sentiment_score": weighted_result['global_sentiment_score'],
+                    "confidence_score": weighted_result['global_confidence_score']
+                },
+                "explanation": explanation,
+                "top_relevant_news": weighted_result['top_news'],
+                "stats": {
+                    "total_news_analyzed": len(current_news),
+                    "distribution": weighted_result['distribution']
                 },
                 "related_companies": related_companies,
-                "recent_events": recent_events,
-                "graphrag_metadata": {
-                    "nodes_retrieved": graphrag_result['nodes_retrieved'],
-                    "prompt_type": graphrag_result['prompt_type']
-                }
+                "recent_events": recent_events
             }
             
             logger.info(f"\n{'='*60}")
@@ -279,9 +269,9 @@ class QueryEngine:
             Diccionario con comparación
         """
         logger.info(f"Comparando empresas: {', '.join(tickers)}")
-        
+
         companies_data = []
-        
+
         for ticker in tickers:
             # Obtener estadísticas actuales de cada empresa
             current_news = self.neo4j.get_current_news_by_company(
@@ -289,34 +279,32 @@ class QueryEngine:
                 days_back=days_back,
                 limit=50
             )
-            
+
             if current_news:
-                stats = self._calculate_news_stats(current_news)
+                weighted = self._calculate_weighted_sentiment(current_news)
                 companies_data.append({
                     "ticker": ticker.upper(),
                     "total_news": len(current_news),
-                    "avg_sentiment": stats['avg_sentiment'],
-                    "avg_confidence": stats['avg_confidence'],
-                    "distribution": stats['distribution']
+                    "global_sentiment": weighted['global_sentiment'],
+                    "sentiment_score": weighted['global_sentiment_score'],
+                    "confidence_score": weighted['global_confidence_score'],
+                    "distribution": weighted['distribution']
                 })
             else:
                 companies_data.append({
                     "ticker": ticker.upper(),
                     "total_news": 0,
-                    "avg_sentiment": 0.0,
-                    "avg_confidence": 0.0,
+                    "global_sentiment": "neutral",
+                    "sentiment_score": 0.0,
+                    "confidence_score": 0.0,
                     "distribution": {"positive": 0, "negative": 0, "neutral": 0}
                 })
 
-        ### TODO: Revisar aquí también el uso del prompt y del contexto en GraphRAG.
-        
-        # Análisis comparativo con GraphRAG
-        question = f"Compara el sentimiento actual de {', '.join(tickers)}"
-        graphrag_result = query_graph_rag(question, top_k=8)
-        
+        # Ordenar por sentiment_score descendente
+        companies_data.sort(key=lambda x: x['sentiment_score'], reverse=True)
+
         return {
-            "companies": companies_data,
-            "analysis": graphrag_result['answer']
+            "companies": companies_data
         }
     
     def get_top_companies(
@@ -434,6 +422,126 @@ class QueryEngine:
         return {
             'avg_sentiment': round(avg_sentiment, 3),
             'avg_confidence': round(avg_confidence, 3),
+            'distribution': distribution
+        }
+
+    def _calculate_weighted_sentiment(self, news_list: List[Dict]) -> Dict:
+        """
+        Calcula el sentimiento global ponderado por confidence y recencia.
+
+        Fórmula de peso: w = confidence_score * recency_factor
+        donde recency_factor = 1 / (1 + days_since_published * 0.1)
+
+        Args:
+            news_list: Lista de noticias con campos sentiment, sentiment_score,
+                      confidence_score, published_date
+
+        Returns:
+            {
+                'global_sentiment': 'positive'|'negative'|'neutral',
+                'global_sentiment_score': float (-1 a 1),
+                'global_confidence_score': float (0 a 1),
+                'top_news': [top 3 noticias más influyentes],
+                'distribution': {positive, negative, neutral}
+            }
+        """
+        if not news_list:
+            return {
+                'global_sentiment': 'neutral',
+                'global_sentiment_score': 0.0,
+                'global_confidence_score': 0.0,
+                'top_news': [],
+                'distribution': {'positive': 0, 'negative': 0, 'neutral': 0}
+            }
+
+        now = datetime.now()
+        weighted_data = []
+        distribution = {'positive': 0, 'negative': 0, 'neutral': 0}
+
+        for news in news_list:
+            # Obtener el nodo interno si está envuelto
+            news_node = news.get('n') if 'n' in news else news
+
+            if not isinstance(news_node, dict):
+                continue
+
+            sentiment = news_node.get('sentiment', 'neutral')
+            sentiment_score = news_node.get('sentiment_score', 0.0)
+            confidence_score = news_node.get('confidence_score', 0.5)
+            headline = news_node.get('text', news_node.get('headline', 'No headline'))
+            published_date_str = news_node.get('published_date')
+
+            # Calcular días desde publicación
+            days_ago = 0
+            if published_date_str:
+                try:
+                    if isinstance(published_date_str, str):
+                        # Manejar formato ISO con o sin timezone
+                        pub_date = datetime.fromisoformat(
+                            published_date_str.replace('Z', '+00:00').split('+')[0]
+                        )
+                    else:
+                        pub_date = published_date_str
+                    days_ago = (now - pub_date).days
+                except (ValueError, TypeError):
+                    days_ago = 0
+
+            # Calcular factor de recencia: 1 / (1 + days_ago * 0.1)
+            # Noticias de hoy = 1.0, hace 10 días ≈ 0.5
+            recency_factor = 1 / (1 + days_ago * 0.1)
+
+            # Peso combinado
+            weight = confidence_score * recency_factor
+
+            # Impacto para ranking (valor absoluto del score * peso)
+            impact = abs(sentiment_score) * weight
+
+            weighted_data.append({
+                'headline': headline[:200],  # Limitar longitud
+                'sentiment': sentiment,
+                'sentiment_score': sentiment_score,
+                'confidence_score': confidence_score,
+                'published_date': published_date_str,
+                'recency_factor': round(recency_factor, 3),
+                'weight': round(weight, 3),
+                'impact_weight': round(impact, 3)
+            })
+
+            # Actualizar distribución
+            if sentiment in distribution:
+                distribution[sentiment] += 1
+
+        # Calcular promedios ponderados
+        total_weight = sum(d['weight'] for d in weighted_data)
+
+        if total_weight > 0:
+            global_sentiment_score = sum(
+                d['sentiment_score'] * d['weight'] for d in weighted_data
+            ) / total_weight
+            global_confidence_score = sum(
+                d['confidence_score'] * d['weight'] for d in weighted_data
+            ) / total_weight
+        else:
+            global_sentiment_score = 0.0
+            global_confidence_score = 0.0
+
+        # Clasificar sentimiento global
+        if global_sentiment_score > settings.SENTIMENT_THRESHOLD_POSITIVE:
+            global_sentiment = 'positive'
+        elif global_sentiment_score < settings.SENTIMENT_THRESHOLD_NEGATIVE:
+            global_sentiment = 'negative'
+        else:
+            global_sentiment = 'neutral'
+
+        # Ordenar por impacto y obtener top 3
+        sorted_by_impact = sorted(weighted_data, key=lambda x: x['impact_weight'], reverse=True)
+        top_news = sorted_by_impact[:3]
+
+        return {
+            'global_sentiment': global_sentiment,
+            'global_sentiment_score': round(global_sentiment_score, 3),
+            'global_confidence_score': round(global_confidence_score, 3),
+            'top_news': top_news,
             'distribution': distribution
         }
 

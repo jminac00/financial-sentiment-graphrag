@@ -89,8 +89,8 @@ class Settings:
     MAX_NEWS_TO_PROCESS: int = int(os.getenv("MAX_NEWS_TO_PROCESS", "20"))
 
     # Sentimiento
-    SENTIMENT_THRESHOLD_POSITIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_POSITIVE", "0.3"))
-    SENTIMENT_THRESHOLD_NEGATIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_NEGATIVE", "-0.3"))
+    SENTIMENT_THRESHOLD_POSITIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_POSITIVE", "0.2"))
+    SENTIMENT_THRESHOLD_NEGATIVE: float = float(os.getenv("SENTIMENT_THRESHOLD_NEGATIVE", "-0.2"))
     ALERT_THRESHOLD_HIGH: float = float(os.getenv("ALERT_THRESHOLD_HIGH", "0.7"))
     ALERT_THRESHOLD_LOW: float = float(os.getenv("ALERT_THRESHOLD_LOW", "-0.7"))
 

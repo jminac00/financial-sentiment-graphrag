@@ -173,7 +173,8 @@ class OllamaClient:
         self,
         text: str,
         context: Optional[str] = None,
-        use_reference_prompt: bool = True
+        use_reference_prompt: bool = True,
+        target_company: Optional[str] = None
     ) -> Dict:
         """
         Analiza el sentimiento de un texto.
@@ -183,11 +184,15 @@ class OllamaClient:
             context: Contexto de noticias de referencia similares (opcional)
             use_reference_prompt: Si True y hay contexto, usa prompt especializado
                                   para noticias de referencia
+            target_company: Empresa objetivo para el análisis de sentimiento.
+                           El mismo texto puede tener diferente sentimiento
+                           dependiendo de la empresa analizada.
 
         Returns:
             Diccionario con análisis de sentimiento
         """
         model = settings.OLLAMA_MODEL_SENTIMENT
+        company_label = target_company or "the company"
 
         # Seleccionar prompt según si hay contexto de referencia
         if context and use_reference_prompt:
@@ -195,17 +200,21 @@ class OllamaClient:
             from src.llm.prompts import SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT
             prompt = SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT.format(
                 context=context,
-                text=text
+                text=text,
+                target_company=company_label
             )
             logger.info(
-                f"Analizando sentimiento con modelo {model} "
+                f"Analizando sentimiento para {company_label} con modelo {model} "
                 f"(CON contexto de referencia: {len(context)} chars)"
             )
         else:
             # Usar prompt básico sin contexto
             from src.llm.prompts import SENTIMENT_ANALYSIS_PROMPT
-            prompt = SENTIMENT_ANALYSIS_PROMPT.format(text=text)
-            logger.info(f"Analizando sentimiento con modelo {model} (sin contexto)")
+            prompt = SENTIMENT_ANALYSIS_PROMPT.format(
+                text=text,
+                target_company=company_label
+            )
+            logger.info(f"Analizando sentimiento para {company_label} con modelo {model} (sin contexto)")
 
         response = self._make_request(
             model=model,
@@ -290,7 +299,7 @@ class OllamaClient:
     def list_models(self) -> List[str]:
         """
         Lista los modelos disponibles en Ollama.
-        
+
         Returns:
             Lista de nombres de modelos
         """
@@ -298,16 +307,75 @@ class OllamaClient:
             url = f"{self.host}/api/tags"
             response = requests.get(url, timeout=5)
             response.raise_for_status()
-            
+
             models_data = response.json().get("models", [])
             models = [m.get("name", "") for m in models_data]
-            
+
             logger.info(f"Modelos disponibles: {models}")
             return models
-            
+
         except Exception as e:
             logger.error(f"Error listando modelos: {e}")
             return []
+
+    def generate_sentiment_explanation(
+        self,
+        ticker: str,
+        sentiment: str,
+        score: float,
+        confidence: float,
+        top_news: List[Dict],
+        distribution: Dict[str, int]
+    ) -> str:
+        """
+        Genera una explicación del sentimiento calculado usando LLM.
+
+        Args:
+            ticker: Ticker de la empresa
+            sentiment: Sentimiento global calculado ('positive', 'negative', 'neutral')
+            score: Score de sentimiento (-1 a 1)
+            confidence: Confianza global (0 a 1)
+            top_news: Lista de noticias más relevantes con campos:
+                      headline, sentiment, sentiment_score, impact_weight
+            distribution: Distribución {positive, negative, neutral}
+
+        Returns:
+            Explicación en español
+        """
+        from src.llm.prompts import SENTIMENT_EXPLANATION_PROMPT
+
+        # Formatear noticias para el prompt
+        news_list = "\n".join([
+            f"- [{n.get('sentiment', 'neutral').upper()}] "
+            f"(score: {n.get('sentiment_score', 0):.2f}, "
+            f"weight: {n.get('impact_weight', 0):.2f}): "
+            f"{n.get('headline', 'No headline')[:100]}..."
+            for n in top_news
+        ])
+
+        prompt = SENTIMENT_EXPLANATION_PROMPT.format(
+            ticker=ticker,
+            sentiment=sentiment,
+            score=f"{score:.2f}",
+            confidence=f"{confidence:.2f}",
+            news_list=news_list,
+            positive_count=distribution.get('positive', 0),
+            negative_count=distribution.get('negative', 0),
+            neutral_count=distribution.get('neutral', 0)
+        )
+
+        model = settings.OLLAMA_MODEL_SENTIMENT
+
+        logger.info(f"Generando explicación de sentimiento para {ticker} con modelo {model}")
+
+        response = self._make_request(
+            model=model,
+            prompt=prompt,
+            temperature=0.4,  # Un poco más creativo para texto narrativo
+            max_tokens=500
+        )
+
+        return response.strip()
 
 
 # Instancia global

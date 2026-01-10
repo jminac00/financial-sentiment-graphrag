@@ -84,7 +84,7 @@ class FinnhubClient:
             ticker: Ticker a validar
 
         Returns:
-            Dict con {'ticker', 'description'} del ticker más cercano, o None si no se encuentra
+            Dict con {'ticker', 'name'} del ticker más cercano, o None si no se encuentra
         """
         try:
             logger.debug(f"Validando ticker con Finnhub: {ticker}")
@@ -120,7 +120,7 @@ class FinnhubClient:
 
             return {
                 'ticker': first_result['symbol'],
-                'description': first_result.get('description', '')
+                'name': first_result.get('description', '')
             }
 
         except Exception as e:

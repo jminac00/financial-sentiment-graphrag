@@ -8,6 +8,8 @@
     - Añadir comprobaciones de seguridad, rate limits para la API, y otras medidas de seguridad recomendadas.
     - Crear un script de hacer/restaurar backup de Neo4j
     - Eliminar prompts que no se usan
+    - Actualizar settings.py para eliminar lo que no se utilice
+    
 
 ### Futuras mejoras:
 - Modificar a partir de ahora el grafo de conocimiento para que el sentimiento, el sentiment_score y el confidence_score sean características de la relacion [new]->[mentions]->[company] MENTIONS. Esto se debe a que una misma noticia puede hahblar de varias empresas, y hablar de una de ellas bien, pero de otra mal. Futura mejora de cara al TFG.
@@ -15,3 +17,4 @@
 - Implementar un sistema de alertas donde se ejecute un análisis autónomo cada cierto tiempo y nos avise si se detecta alguna noticia con un sentiment_score extremo.
 - Al hacer el retrieval del contexto para analizar noticias nuevas, recuperar también eventos similares. Modificar la estructura del grafo tal y como se explica en el primer guión de este apartado, para crear tripletas con mayor información y sentido.
 - Adaptar los prompts a un modelo LLM de razonamiento profundo en caso de que se disponga de un hardware potente.
+- Que graph_rag_pipeline no ignore otro tipo de entidades como Company y Events (REESTRUCTURAR EL GRAFO DE CONOCIMIENTO).

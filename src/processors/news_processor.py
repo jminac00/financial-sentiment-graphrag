@@ -165,9 +165,12 @@ class NewsProcessor:
                     reference_context = None
 
             # 3. Analizar sentimiento con LLM (con o sin contexto de referencia)
+            # Pasamos el ticker como target_company para que el análisis sea
+            # desde la perspectiva de la empresa consultada por el usuario
             sentiment_analysis = self.extractor.ollama.analyze_sentiment(
                 text=text,
-                context=reference_context
+                context=reference_context,
+                target_company=ticker
             )
 
             sentiment = sentiment_analysis.get('sentiment', 'neutral')

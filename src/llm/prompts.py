@@ -67,20 +67,24 @@ Additional constraints:
 
 
 # Prompt para análisis de sentimiento
-SENTIMENT_ANALYSIS_PROMPT = """You are a financial sentiment analyst. Analyze the sentiment of the following text regarding financial markets and companies.
+SENTIMENT_ANALYSIS_PROMPT = """You are a financial sentiment analyst. Analyze the sentiment of the following text FROM THE PERSPECTIVE OF {target_company}.
 
 Text: "{text}"
 
+IMPORTANT: The same news can have different sentiment implications for different companies.
+- Analyze how this news affects {target_company} specifically
+- A news that is positive for one company may be negative for another
+
 Analyze the sentiment and return a JSON object with:
-- sentiment: "positive", "negative", or "neutral"
+- sentiment: "positive", "negative", or "neutral" (for {target_company})
 - score: A number from -1.0 (very negative) to 1.0 (very positive), 0.0 is neutral
 - confidence: Your confidence level from 0.0 to 1.0
-- reasoning: Brief explanation (1-2 sentences) of why you assigned this sentiment
+- reasoning: Brief explanation (1-2 sentences) of why you assigned this sentiment FOR {target_company}
 
 Consider:
 - Positive indicators: growth, increase, profit, success, expansion, strong earnings, beat expectations
 - Negative indicators: decline, decrease, loss, failure, layoffs, missed expectations, weak earnings
-- Neutral: factual statements without clear positive/negative implications
+- Neutral: factual statements without clear positive/negative implications for {target_company}
 
 Return ONLY a JSON object:
 {{
@@ -136,44 +140,17 @@ Return ONLY a JSON object:
 Return ONLY valid JSON, no additional text. If no events detected, return {{"events": []}}"""
 
 
-# Prompt para análisis de sentimiento con contexto (GraphRAG)
-SENTIMENT_WITH_CONTEXT_PROMPT = """You are a financial sentiment analyst with access to historical context.
-
-Current News: "{text}"
-
-Historical Context:
-{context}
-
-Analyze the sentiment of the CURRENT NEWS, considering the historical context.
-
-Compare the current sentiment with historical patterns:
-- Is this consistent with past news about this company?
-- Is there a trend change?
-- Are there similar past events and their outcomes?
-
-Return a JSON object:
-{{
-    "sentiment": "positive",
-    "score": 0.65,
-    "confidence": 0.80,
-    "reasoning": "Positive earnings, consistent with historical trend",
-    "comparison_with_history": "More positive than previous quarter",
-    "trend": "improving"
-}}
-
-Trend values: "improving", "declining", "stable"
-
-Return ONLY valid JSON, no additional text"""
-
-
 # Prompt para análisis de sentimiento con contexto de noticias de REFERENCIA
 # Este prompt usa ejemplos de noticias similares (de cualquier empresa) analizadas por expertos
 SENTIMENT_WITH_REFERENCE_CONTEXT_PROMPT = """You are a financial sentiment classification system.
 
 Task:
-Determine the sentiment of the NEWS TO ANALYZE using the REFERENCE EXAMPLES
-as guidance. The reference examples may involve DIFFERENT companies but
-similar financial situations or events.
+Determine the sentiment of the NEWS TO ANALYZE FROM THE PERSPECTIVE OF {target_company},
+using the REFERENCE EXAMPLES as guidance. The reference examples may involve DIFFERENT
+companies but similar financial situations or events.
+
+IMPORTANT: The same news can have different sentiment implications for different companies.
+Analyze how this news specifically affects {target_company}.
 
 REFERENCE EXAMPLES (expert-labeled):
 {context}
@@ -182,21 +159,22 @@ NEWS TO ANALYZE:
 "{text}"
 
 STRICT RULES:
-- Use the reference examples to identify sentiment patterns.
-- Do NOT copy company names from the references.
-- Do NOT infer information not explicitly present.
-- Be concise and factual.
+- Analyze sentiment FROM THE PERSPECTIVE OF {target_company}
+- Use the reference examples to identify sentiment patterns
+- Do NOT copy company names from the references
+- Do NOT infer information not explicitly present
+- Be concise and factual
 - Output ONLY valid JSON. No extra text.
 
 Sentiment labels:
-- "positive"
-- "negative"
+- "positive" (for {target_company})
+- "negative" (for {target_company})
 - "neutral"
 
 Scoring rules:
 - score range: -1.0 to 1.0
-- strong alignment with positive references → closer to 1.0
-- strong alignment with negative references → closer to -1.0
+- strong positive impact on {target_company} → closer to 1.0
+- strong negative impact on {target_company} → closer to -1.0
 - mixed or factual news → around 0.0
 
 Confidence rules:
@@ -205,15 +183,16 @@ Confidence rules:
 - weak or unclear similarity → lower confidence
 
 OUTPUT FORMAT (MANDATORY):
-{
+{{
   "sentiment": string,
   "score": number,
   "confidence": number,
   "reasoning": string
-}
+}}
 
 Reasoning rules:
 - Maximum 2-3 short sentences
+- Explain how this affects {target_company} specifically
 - Reference patterns or event types (e.g., earnings miss, layoffs, expansion)
 - Do NOT mention specific reference companies"""
 
@@ -261,23 +240,6 @@ Return a JSON object:
     "key_events": ["earnings", "product_launch"],
     "overall_sentiment": "positive"
 }}
-
-Return ONLY valid JSON, no additional text"""
-
-
-# Prompt para clasificar sector de una empresa
-SECTOR_CLASSIFICATION_PROMPT = """Given a company name and/or ticker, identify its primary business sector.
-
-Company: "{company}"
-
-Return a JSON object with sector classification:
-{{
-    "sector": "Technology",
-    "industry": "Consumer Electronics",
-    "confidence": 0.95
-}}
-
-Common sectors: Technology, Finance, Healthcare, Energy, Consumer Goods, Industrials, Materials, Real Estate, Utilities, Telecommunications
 
 Return ONLY valid JSON, no additional text"""
 
@@ -341,3 +303,29 @@ def build_graphrag_prompt(question: str, context: str, prompt_type: str = "gener
     else:
         # Usar prompt general
         return GRAPHRAG_QUERY_PROMPT.format(question=question, context=context)
+
+
+# Prompt para generar explicación del sentimiento global calculado
+SENTIMENT_EXPLANATION_PROMPT = """You are a financial sentiment analyst. Generate a brief explanation for the calculated sentiment of {ticker}.
+
+CALCULATED SENTIMENT:
+- Overall: {sentiment}
+- Score: {score}
+- Confidence: {confidence}
+
+TOP RELEVANT NEWS (most impactful):
+{news_list}
+
+DISTRIBUTION:
+- Positive: {positive_count}
+- Negative: {negative_count}
+- Neutral: {neutral_count}
+
+INSTRUCTIONS:
+- Explain WHY the sentiment is {sentiment} in 2-3 sentences
+- Reference the most impactful news items by their key points
+- Note any important nuances (e.g., mixed signals, high/low confidence)
+- Write in Spanish
+- Be concise and direct
+
+Return ONLY the explanation text, no JSON or formatting."""

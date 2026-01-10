@@ -42,32 +42,55 @@ def analyze_command(ticker: str, days: int = 4):
             return
         
         # Mostrar estadísticas
-        stats = result.get("context_stats", {})
-        
-        stats_table = Table(title=f"{ticker} - {result.get('company_name', 'N/A')}", box=box.ROUNDED)
+        stats = result.get("stats", {})
+        global_sentiment = result.get("global_sentiment", {})
+
+        stats_table = Table(title=f"{result.get('ticker', 'N/A')} - {result.get('company_name', 'N/A')}", box=box.ROUNDED)
         stats_table.add_column("Métrica", style="cyan")
         stats_table.add_column("Valor", style="green")
-        
-        stats_table.add_row("Total Noticias", str(stats.get("total_news", 0)))
-        
-        avg_sent = stats.get("avg_sentiment", 0.0)
-        sentiment_color = "green" if avg_sent > 0.3 else "red" if avg_sent < -0.3 else "yellow"
+
+        stats_table.add_row("Total Noticias", str(stats.get("total_news_analyzed", 0)))
+
+        # Sentimiento global
+        sentiment_label = global_sentiment.get("sentiment", "neutral")
+        sentiment_score = global_sentiment.get("sentiment_score", 0.0)
+        confidence_score = global_sentiment.get("confidence_score", 0.0)
+
+        sentiment_color = "green" if sentiment_score > 0.3 else "red" if sentiment_score < -0.3 else "yellow"
         stats_table.add_row(
-            "Sentimiento Promedio",
-            f"[{sentiment_color}]{avg_sent:+.3f}[/{sentiment_color}]"
+            "Sentimiento",
+            f"[{sentiment_color}]{sentiment_label.upper()}[/{sentiment_color}]"
         )
-        
+        stats_table.add_row(
+            "Score Sentimiento",
+            f"[{sentiment_color}]{sentiment_score:+.3f}[/{sentiment_color}]"
+        )
+        stats_table.add_row(
+            "Confianza",
+            f"{confidence_score:.1%}"
+        )
+
         dist = stats.get("distribution", {})
         stats_table.add_row(
             "Distribución",
             f"✅ {dist.get('positive', 0)} | ⚠️ {dist.get('neutral', 0)} | ❌ {dist.get('negative', 0)}"
         )
-        
+
         console.print(stats_table)
-        
-        # Mostrar análisis LLM
+
+        # Mostrar noticias más relevantes
+        top_news = result.get("top_relevant_news", [])
+        if top_news:
+            console.print("\n[bold]📰 Noticias Más Relevantes:[/bold]")
+            for i, news in enumerate(top_news, 1):
+                news_sentiment = news.get("sentiment", "neutral")
+                news_color = "green" if news_sentiment == "positive" else "red" if news_sentiment == "negative" else "yellow"
+                console.print(f"  {i}. [{news_color}]{news.get('headline', 'N/A')[:100]}...[/{news_color}]")
+                console.print(f"     Score: {news.get('sentiment_score', 0.0):+.3f} | Confianza: {news.get('confidence_score', 0.0):.1%}")
+
+        # Mostrar explicación LLM
         console.print(Panel(
-            result.get("analysis", "No disponible"),
+            result.get("explanation", "No disponible"),
             title="📊 Análisis",
             border_style="blue"
         ))

@@ -125,7 +125,8 @@ class QueryEngine:
                                 name=company_info['name'],
                                 sector=company_info['sector']
                             )
-
+                            
+                            company = self.neo4j.get_company_by_ticker(resolved_ticker) # Actualizar company para el resto del flujo
                             ticker = resolved_ticker  # Actualizar para el resto del flujo
                         else:
                             # Fallback: crear con datos mínimos
@@ -135,6 +136,7 @@ class QueryEngine:
                                 name=resolved_ticker,
                                 sector="not specified"
                             )
+                            company = self.neo4j.get_company_by_ticker(resolved_ticker) # Actualizar company para el resto del flujo
                             ticker = resolved_ticker
                 else:
                     # 6. Ticker es válido (coincidencia exacta) pero no existe en Neo4j
@@ -150,6 +152,7 @@ class QueryEngine:
                             name=company_info['name'],
                             sector=company_info['sector']
                         )
+                        company = self.neo4j.get_company_by_ticker(resolved_ticker) # Actualizar company para el resto del flujo
                     else:
                         # Fallback: crear con datos mínimos
                         logger.warning(f"⚠️ No se pudo obtener info de Finnhub para '{ticker}', creando con datos mínimos")
@@ -158,6 +161,7 @@ class QueryEngine:
                             name=ticker,
                             sector="not specified"
                         )
+                        company = self.neo4j.get_company_by_ticker(resolved_ticker)
             else:
                 logger.info(f"✓ Empresa {ticker} encontrada en Neo4j")
             

@@ -10,6 +10,7 @@
     - Eliminar prompts que no se usan
     - Actualizar settings.py para eliminar lo que no se utilice
     - Añadir al schema de Neo4j el index creado por el embedding. Añadirlo también a la hora de procesar el grafo para no tener que ejecutar después otro script.
+    - Revisar TODO del main.py graph-query.
     
 
 ### Futuras mejoras:

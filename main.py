@@ -69,6 +69,7 @@ def compare(tickers):
         return
     compare_command(list(tickers))
 
+# TODO: Revisar y optimizar el workflow de este comando graph-query
 @cli.command(name="graph-query")
 @click.argument("prompt")
 @click.option('--top-k', '-k', default=6, show_default=True,

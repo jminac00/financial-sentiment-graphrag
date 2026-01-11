@@ -88,7 +88,7 @@ def analyze_command(ticker: str, days: int = 4):
             for i, news in enumerate(top_news, 1):
                 news_sentiment = news.get("sentiment", "neutral")
                 news_color = "green" if news_sentiment == "positive" else "red" if news_sentiment == "negative" else "yellow"
-                console.print(f"  {i}. [{news_color}]{news.get('headline', 'N/A')[:300]}...[/{news_color}]")
+                console.print(f"  {i}. [{news_color}]{news.get('headline', 'N/A')[:500]}...[/{news_color}]")
                 console.print(f"     Score: {news.get('sentiment_score', 0.0):+.3f} | Confianza: {news.get('confidence_score', 0.0):.1%}")
 
         # Mostrar explicación LLM
@@ -108,7 +108,7 @@ def analyze_command(ticker: str, days: int = 4):
         if result.get("recent_events"):
             console.print("\n[bold]📅 Eventos Recientes:[/bold]")
             for event in result["recent_events"]:
-                console.print(f"  • {event.get('type', 'N/A')}: {event.get('description', '')[:200]}...")
+                console.print(f"  • {event.get('type', 'N/A')}: {event.get('description', '')[:400]}...")
 
         # Mostrar tiempo de ejecucion
         elapsed_time = time.time() - start_time

@@ -2,20 +2,31 @@
 Extractor de entidades de noticias financieras usando LLM.
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, TYPE_CHECKING
 import re
 from src.llm.ollama_client import ollama_client
+from src.config.settings import settings
 from src.utils.logger import setup_logger
+
+if TYPE_CHECKING:
+    from src.data_sources.finnhub_client import FinnhubClient
 
 logger = setup_logger(__name__)
 
 
 class EntityExtractor:
     """Extrae entidades de textos financieros usando LLM"""
-    
-    def __init__(self):
-        """Inicializa el extractor"""
+
+    def __init__(self, finnhub_client: Optional["FinnhubClient"] = None):
+        """
+        Inicializa el extractor.
+
+        Args:
+            finnhub_client: Cliente de Finnhub opcional para validar empresas
+        """
         self.ollama = ollama_client
+        self._finnhub = finnhub_client
+        self._validated_cache: Dict[str, Optional[Dict]] = {}
     
     def extract(self, text: str) -> Dict:
         """
@@ -75,32 +86,104 @@ class EntityExtractor:
             validated["events"] = self._validate_events(validated["events"])
         
         return validated
-    
+
+    def _validate_with_finnhub(self, company: Dict) -> Optional[Dict]:
+        """
+        Valida y enriquece datos de empresa usando Finnhub API.
+
+        Estrategia:
+        1. Si hay ticker, validar con validate_and_resolve_ticker()
+        2. Si ticker falla, buscar por nombre con search_company_by_name()
+        3. Si ambos fallan, retornar None (empresa descartada)
+
+        Args:
+            company: Diccionario con datos de empresa del LLM
+
+        Returns:
+            Diccionario con datos oficiales de Finnhub, o None si no se encuentra
+        """
+        if not self._finnhub:
+            return company  # Sin cliente Finnhub, retornar sin validar
+
+        ticker = company.get("ticker", "").strip().upper()
+        name = company.get("name", "").strip()
+
+        # Clave de caché combinando ticker y nombre
+        cache_key = f"{ticker}|{name}"
+        if cache_key in self._validated_cache:
+            return self._validated_cache[cache_key]
+
+        validated = None
+
+        # Estrategia 1: Validar por ticker
+        if ticker:
+            ticker_info = self._finnhub.validate_and_resolve_ticker(ticker)
+            if ticker_info:
+                # Obtener información completa de la empresa
+                company_info = self._finnhub.get_company_info(ticker_info['ticker'])
+                if company_info:
+                    validated = company_info
+
+        # Estrategia 2: Buscar por nombre si ticker falló
+        if not validated and name:
+            logger.debug(f"Ticker '{ticker}' no encontrado, buscando por nombre: {name}")
+            validated = self._finnhub.search_company_by_name(name)
+
+        # Guardar en caché (incluyendo None para evitar búsquedas repetidas)
+        self._validated_cache[cache_key] = validated
+
+        if validated:
+            logger.debug(f"Empresa validada con Finnhub: {validated['ticker']} - {validated['name']}")
+        else:
+            logger.debug(f"Empresa no encontrada en Finnhub: ticker='{ticker}', name='{name}'")
+
+        return validated
+
     def _normalize_companies(self, companies: List[Dict]) -> List[Dict]:
         """
         Normaliza información de empresas.
-        
+        Si hay cliente Finnhub disponible y validación habilitada,
+        valida cada empresa contra Finnhub API.
+
         Args:
             companies: Lista de empresas
-            
+
         Returns:
-            Lista normalizada
+            Lista normalizada (con datos de Finnhub si validación está activa)
         """
         normalized = []
-        
+        seen_tickers = set()  # Evitar duplicados
+
         for company in companies:
             # Asegurar estructura
             if isinstance(company, str):
                 company = {"name": company, "ticker": "", "sector": "None"}
-            
+
             # Obtener valores
             ticker = company.get("ticker", "")
             name = company.get("name", "")
             sector = company.get("sector", "Not Specified")
+
             # Si no hay ni ticker ni nombre, skip
             if not ticker and not name:
                 continue
-            
+
+            # Si validación Finnhub está habilitada y hay cliente disponible
+            if settings.FINNHUB_VALIDATION_ENABLED and self._finnhub:
+                validated = self._validate_with_finnhub(company)
+                if validated:
+                    validated_ticker = validated['ticker']
+                    if validated_ticker not in seen_tickers:
+                        seen_tickers.add(validated_ticker)
+                        normalized.append({
+                            "name": validated['name'],
+                            "ticker": validated_ticker,
+                            "sector": validated.get('sector', 'not specified')
+                        })
+                # Si no se validó, la empresa se descarta
+                continue
+
+            # Fallback: normalización local (sin Finnhub)
             # Normalizar ticker
             if ticker:
                 # Quitar $ y otros símbolos
@@ -109,26 +192,28 @@ class EntityExtractor:
                 ticker = "".join(c for c in ticker if c.isalnum() or c in ".-")
                 # Uppercase
                 ticker = ticker.upper()
-            
+
             # Si no hay ticker, usar nombre como ticker
             if not ticker and name:
                 # Crear ticker desde nombre (primeras letras, max 10 chars)
                 ticker = "".join(c for c in name if c.isalnum())[:10].upper()
-            
+
             # Normalizar nombre
             name = name.strip() if name else ticker
-            
+
             # Normalizar sector
             sector = sector.strip() if sector else "Not Specified"
-            
+
             # Validar que ticker no sea vacío después de limpieza
             if ticker and len(ticker) > 0:
-                normalized.append({
-                    "name": name,
-                    "ticker": ticker,
-                    "sector": sector
-                })
-        
+                if ticker not in seen_tickers:
+                    seen_tickers.add(ticker)
+                    normalized.append({
+                        "name": name,
+                        "ticker": ticker,
+                        "sector": sector
+                    })
+
         return normalized
     
     def _validate_events(self, events: List[Dict]) -> List[Dict]:

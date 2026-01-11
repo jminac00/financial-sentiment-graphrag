@@ -40,11 +40,11 @@ class QueryEngine:
     def __init__(self):
         """Inicializa el query engine"""
         logger.info("Inicializando QueryEngine...")
-        
+
         self.finnhub = finnhub_client
         self.neo4j = neo4j_manager
-        self.extractor = EntityExtractor()
-        
+        self.extractor = EntityExtractor(finnhub_client=self.finnhub)
+
         logger.info("✓ QueryEngine inicializado")
     
     def analyze_company(

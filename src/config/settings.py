@@ -121,6 +121,12 @@ class Settings:
     # Rate Limiting
     FINNHUB_RATE_LIMIT_CALLS: int = int(os.getenv("FINNHUB_RATE_LIMIT_CALLS", "60"))
     FINNHUB_RATE_LIMIT_PERIOD: int = int(os.getenv("FINNHUB_RATE_LIMIT_PERIOD", "60"))
+
+    # Validación de empresas con Finnhub
+    # Si está habilitado, las empresas extraídas se validan contra Finnhub API
+    FINNHUB_VALIDATION_ENABLED: bool = os.getenv(
+        "FINNHUB_VALIDATION_ENABLED", "true"
+    ).lower() == "true"
     
     ALPHA_VANTAGE_RATE_LIMIT_CALLS: int = int(os.getenv("ALPHA_VANTAGE_RATE_LIMIT_CALLS", "25"))
     ALPHA_VANTAGE_RATE_LIMIT_PERIOD: int = int(os.getenv("ALPHA_VANTAGE_RATE_LIMIT_PERIOD", "86400"))

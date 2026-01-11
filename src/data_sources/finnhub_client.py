@@ -76,6 +76,41 @@ class FinnhubClient:
             logger.error(f"✗ Error obteniendo noticias de Finnhub: {e}")
             return []
 
+    def _symbol_lookup_best_match(self, query: str, *, exact_symbol: Optional[str] = None) -> Optional[Dict]:
+        """
+        Ejecuta symbol_lookup y selecciona el mejor resultado.
+
+        - Si exact_symbol está presente, prioriza coincidencia exacta por símbolo.
+        - Si no, devuelve el primer resultado.
+        """
+        query = (query or '').strip()
+        if not query:
+            return None
+
+        try:
+            results = self.client.symbol_lookup(query)
+        except Exception as e:
+            logger.error(f"✗ Error en symbol_lookup para '{query}': {e}")
+            return None
+
+        if not results or not isinstance(results, dict):
+            return None
+
+        result_list = results.get('result')
+        if not result_list or not isinstance(result_list, list):
+            return None
+
+        if exact_symbol:
+            exact_upper = exact_symbol.strip().upper()
+            exact_match = next(
+                (r for r in result_list if r.get('symbol', '').upper() == exact_upper),
+                None
+            )
+            if exact_match:
+                return exact_match
+
+        return result_list[0]
+
     def validate_and_resolve_ticker(self, ticker: str) -> Optional[Dict]:
         """
         Valida un ticker usando symbol_lookup de Finnhub.
@@ -86,46 +121,62 @@ class FinnhubClient:
         Returns:
             Dict con {'ticker', 'name'} del ticker más cercano, o None si no se encuentra
         """
-        try:
-            logger.debug(f"Validando ticker con Finnhub: {ticker}")
-
-            results = self.client.symbol_lookup(ticker)
-
-            if not results or 'result' not in results:
-                logger.warning(f"⚠️ No se encontraron resultados para '{ticker}'")
-                return None
-
-            result_list = results['result']
-
-            if not result_list:
-                logger.warning(f"⚠️ Lista de resultados vacía para '{ticker}'")
-                return None
-
-            # Buscar coincidencia exacta primero
-            exact_match = next(
-                (r for r in result_list if r.get('symbol', '').upper() == ticker.upper()),
-                None
-            )
-
-            if exact_match:
-                logger.debug(f"✓ Coincidencia exacta encontrada: {exact_match['symbol']}")
-                return {
-                    'ticker': exact_match['symbol'],
-                    'description': exact_match.get('description', '')
-                }
-
-            # Si no hay coincidencia exacta, usar el primero
-            first_result = result_list[0]
-            logger.debug(f"ℹ️ Usando primer resultado: {first_result['symbol']}")
-
-            return {
-                'ticker': first_result['symbol'],
-                'name': first_result.get('description', '')
-            }
-
-        except Exception as e:
-            logger.error(f"✗ Error validando ticker '{ticker}': {e}")
+        ticker = (ticker or '').strip()
+        if not ticker:
             return None
+
+        logger.debug(f"Validando ticker con Finnhub: {ticker}")
+
+        best_match = self._symbol_lookup_best_match(ticker, exact_symbol=ticker)
+        if not best_match:
+            logger.warning(f"⚠️ No se encontraron resultados para '{ticker}'")
+            return None
+
+        resolved_ticker = best_match.get('symbol', '')
+        if not resolved_ticker:
+            return None
+
+        if resolved_ticker.upper() == ticker.upper():
+            logger.debug(f"✓ Coincidencia exacta encontrada: {resolved_ticker}")
+        else:
+            logger.debug(f"ℹ️ Usando primer resultado: {resolved_ticker}")
+
+        return {
+            'ticker': resolved_ticker,
+            'name': best_match.get('description', '')
+        }
+
+    def search_company_by_name(self, name: str) -> Optional[Dict]:
+        """
+        Busca una empresa por nombre usando symbol_lookup de Finnhub.
+        Si encuentra resultado, obtiene info completa con get_company_info.
+
+        Args:
+            name: Nombre de la empresa a buscar
+
+        Returns:
+            Dict con {'ticker', 'name', 'sector'} o None si no se encuentra
+        """
+        name = (name or '').strip()
+        if not name:
+            return None
+
+        logger.debug(f"Buscando empresa por nombre: {name}")
+
+        best_match = self._symbol_lookup_best_match(name)
+        if not best_match:
+            logger.debug(f"No se encontraron resultados para nombre '{name}'")
+            return None
+
+        ticker = best_match.get('symbol', '')
+        if not ticker:
+            return None
+
+        company_info = self.get_company_info(ticker)
+        if company_info:
+            logger.debug(f"Empresa encontrada por nombre: {company_info['ticker']} - {company_info['name']}")
+
+        return company_info
 
     def get_company_info(self, ticker: str) -> Optional[Dict]:
         """

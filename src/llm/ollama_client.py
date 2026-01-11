@@ -377,6 +377,51 @@ class OllamaClient:
 
         return response.strip()
 
+    def generate_comparison_analysis(
+        self,
+        companies_data: List[Dict]
+    ) -> str:
+        """
+        Genera un análisis comparativo de múltiples empresas usando LLM.
+
+        Args:
+            companies_data: Lista de diccionarios con datos de cada empresa:
+                           ticker, name, sentiment_score, global_sentiment,
+                           confidence_score, total_news, distribution
+
+        Returns:
+            Análisis comparativo en español
+        """
+        from src.llm.prompts import COMPARISON_ANALYSIS_PROMPT
+
+        # Formatear datos de empresas para el prompt
+        companies_str = "\n".join([
+            f"- {c.get('ticker', 'N/A')} ({c.get('name', 'N/A')}): "
+            f"Sentimiento: {c.get('global_sentiment', 'neutral').upper()}, "
+            f"Score: {c.get('sentiment_score', 0.0):+.2f}, "
+            f"Confianza: {c.get('confidence_score', 0.0):.0%}, "
+            f"Noticias: {c.get('total_news', 0)}, "
+            f"Distribución: +{c.get('distribution', {}).get('positive', 0)}/"
+            f"-{c.get('distribution', {}).get('negative', 0)}/"
+            f"~{c.get('distribution', {}).get('neutral', 0)}"
+            for c in companies_data
+        ])
+
+        prompt = COMPARISON_ANALYSIS_PROMPT.format(companies_data=companies_str)
+
+        model = settings.OLLAMA_MODEL_SENTIMENT
+
+        logger.info(f"Generando análisis comparativo para {len(companies_data)} empresas")
+
+        response = self._make_request(
+            model=model,
+            prompt=prompt,
+            temperature=0.4,
+            max_tokens=400
+        )
+
+        return response.strip()
+
 
 # Instancia global
 ollama_client = OllamaClient()

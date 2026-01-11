@@ -3,6 +3,7 @@ Financial Sentiment GraphRAG - Punto de entrada principal
 """
 
 import sys
+import time
 from pathlib import Path
 
 # Añadir src al path
@@ -75,7 +76,12 @@ def compare(tickers):
 @click.option('--top-k', '-k', default=6, show_default=True,
               help='Número de nodos del grafo a recuperar')
 def graph_query(prompt: str, top_k: int):
-    """Consulta el GraphRAG con un prompt en lenguaje natural."""
+    """Consulta el GraphRAG con un prompt en lenguaje natural.
+
+    Ejemplo: python main.py graph-query "¿Cuál es el sentimiento sobre Apple en la última semana?"
+    """
+    start_time = time.time()
+
     console.print(Panel(
         f"[bold cyan]Consulta GraphRAG[/bold cyan]\n\n"
         f"Pregunta: {prompt}",
@@ -89,6 +95,9 @@ def graph_query(prompt: str, top_k: int):
         title="💡 Respuesta"
     ))
     console.print(f"[dim]Nodos recuperados: {nodes_retrieved}[/dim]")
+
+    elapsed_time = time.time() - start_time
+    console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
 
 @cli.command()
 def interactive():

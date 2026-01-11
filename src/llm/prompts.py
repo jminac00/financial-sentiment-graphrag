@@ -329,3 +329,21 @@ INSTRUCTIONS:
 - Be concise and direct
 
 Return ONLY the explanation text, no JSON or formatting."""
+
+
+# Prompt para análisis comparativo de múltiples empresas
+COMPARISON_ANALYSIS_PROMPT = """You are a financial analyst. Generate a brief comparative analysis of the following companies based on their sentiment data.
+
+COMPANIES DATA:
+{companies_data}
+
+INSTRUCTIONS:
+- Compare the sentiment scores and trends between companies
+- Highlight the company with the best and worst sentiment
+- Note any significant differences in confidence or news volume
+- If companies are from similar sectors, mention any competitive implications
+- Write in Spanish
+- Keep it to 3-4 sentences maximum
+- Be concise and insightful
+
+Return ONLY the analysis text, no JSON or formatting."""

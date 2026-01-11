@@ -2,7 +2,9 @@
 Comandos CLI para el sistema.
 """
 
+import time
 from typing import List
+
 import click
 from rich.console import Console
 from rich.table import Table
@@ -19,18 +21,19 @@ logger = setup_logger(__name__)
 def analyze_command(ticker: str, days: int = 4):
     """
     Comando: Analiza una empresa.
-    
+
     Args:
         ticker: Símbolo de la empresa
         days: Días de histórico (no usado aún)
     """
+    start_time = time.time()
     ticker = ticker.upper()
-    
+
     console.print(Panel(
         f"[bold cyan]Analizando {ticker}...[/bold cyan]",
         title="🔍 Análisis de Sentimiento"
     ))
-    
+
     try:
         # Ejecutar análisis
         with console.status(f"[bold green]Recuperando datos de {ticker}..."):
@@ -85,7 +88,7 @@ def analyze_command(ticker: str, days: int = 4):
             for i, news in enumerate(top_news, 1):
                 news_sentiment = news.get("sentiment", "neutral")
                 news_color = "green" if news_sentiment == "positive" else "red" if news_sentiment == "negative" else "yellow"
-                console.print(f"  {i}. [{news_color}]{news.get('headline', 'N/A')[:100]}...[/{news_color}]")
+                console.print(f"  {i}. [{news_color}]{news.get('headline', 'N/A')[:300]}...[/{news_color}]")
                 console.print(f"     Score: {news.get('sentiment_score', 0.0):+.3f} | Confianza: {news.get('confidence_score', 0.0):.1%}")
 
         # Mostrar explicación LLM
@@ -105,27 +108,34 @@ def analyze_command(ticker: str, days: int = 4):
         if result.get("recent_events"):
             console.print("\n[bold]📅 Eventos Recientes:[/bold]")
             for event in result["recent_events"]:
-                console.print(f"  • {event.get('type', 'N/A')}: {event.get('description', '')[:100]}...")
-        
+                console.print(f"  • {event.get('type', 'N/A')}: {event.get('description', '')[:200]}...")
+
+        # Mostrar tiempo de ejecucion
+        elapsed_time = time.time() - start_time
+        console.print(f"\n[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
+
     except Exception as e:
+        elapsed_time = time.time() - start_time
         logger.error(f"Error en comando analyze: {e}", exc_info=True)
         console.print(f"[red]❌ Error: {str(e)}[/red]")
+        console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
 
 
 def compare_command(tickers: List[str]):
     """
-    Comando: Compara múltiples empresas.
-    
+    Comando: Compara multiples empresas.
+
     Args:
-        tickers: Lista de símbolos
+        tickers: Lista de simbolos
     """
+    start_time = time.time()
     tickers = [t.upper() for t in tickers]
-    
+
     console.print(Panel(
         f"[bold magenta]Comparando {', '.join(tickers)}...[/bold magenta]",
         title="⚖️ Comparación"
     ))
-    
+
     try:
         with console.status("[bold green]Analizando empresas..."):
             result = query_engine.compare_companies(tickers)
@@ -135,48 +145,69 @@ def compare_command(tickers: List[str]):
         table.add_column("#", style="cyan", width=3)
         table.add_column("Ticker", style="bold")
         table.add_column("Empresa", style="white")
-        table.add_column("Sentimiento", style="yellow", justify="right")
+        table.add_column("Sentimiento", style="yellow", justify="center")
+        table.add_column("Score", style="yellow", justify="right")
+        table.add_column("Confianza", style="magenta", justify="right")
         table.add_column("Noticias", style="blue", justify="right")
-        
+
         for i, comp in enumerate(result.get("companies", []), 1):
-            sentiment = comp.get("avg_sentiment", 0.0)
-            sentiment_str = f"{sentiment:+.3f}"
-            
-            if sentiment > 0.3:
-                sentiment_style = "[green]" + sentiment_str + "[/green]"
-            elif sentiment < -0.3:
-                sentiment_style = "[red]" + sentiment_str + "[/red]"
+            sentiment_score = comp.get("sentiment_score", 0.0)
+            sentiment_label = comp.get("global_sentiment", "neutral")
+            confidence = comp.get("confidence_score", 0.0)
+
+            if sentiment_score > 0.3:
+                sentiment_color = "green"
+            elif sentiment_score < -0.3:
+                sentiment_color = "red"
             else:
-                sentiment_style = sentiment_str
-            
+                sentiment_color = "yellow"
+
             table.add_row(
                 str(i),
                 comp.get("ticker", "N/A"),
-                comp.get("name", "N/A")[:30],
-                sentiment_style,
+                comp.get("name", "N/A")[:25],
+                f"[{sentiment_color}]{sentiment_label.upper()}[/{sentiment_color}]",
+                f"[{sentiment_color}]{sentiment_score:+.3f}[/{sentiment_color}]",
+                f"{confidence:.1%}",
                 str(comp.get("total_news", 0))
             )
-        
+
         console.print(table)
-        console.print(f"\n{result.get('analysis', '')}")
-        
+
+        # Mostrar análisis comparativo
+        analysis = result.get('analysis', '')
+        if analysis:
+            console.print(Panel(
+                analysis,
+                title="📊 Análisis Comparativo",
+                border_style="blue"
+            ))
+
+        # Mostrar tiempo de ejecucion
+        elapsed_time = time.time() - start_time
+        console.print(f"\n[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
+
     except Exception as e:
+        elapsed_time = time.time() - start_time
         logger.error(f"Error en comando compare: {e}", exc_info=True)
         console.print(f"[red]❌ Error: {str(e)}[/red]")
+        console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
 
 
 def report_command(top_n: int = 10):
     """
     Comando: Genera reporte de top empresas.
-    
+
     Args:
-        top_n: Número de empresas a mostrar
+        top_n: Numero de empresas a mostrar
     """
+    start_time = time.time()
+
     console.print(Panel(
         "[bold green]Generando Reporte Top Empresas...[/bold green]",
         title="📊 Reporte"
     ))
-    
+
     try:
         # Top positivas
         console.print("\n[bold green]✅ TOP EMPRESAS POSITIVAS[/bold green]")
@@ -227,7 +258,13 @@ def report_command(top_n: int = 10):
             )
         
         console.print(neg_table)
-        
+
+        # Mostrar tiempo de ejecucion
+        elapsed_time = time.time() - start_time
+        console.print(f"\n[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
+
     except Exception as e:
+        elapsed_time = time.time() - start_time
         logger.error(f"Error en comando report: {e}", exc_info=True)
         console.print(f"[red]❌ Error: {str(e)}[/red]")
+        console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")

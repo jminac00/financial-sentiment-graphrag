@@ -264,11 +264,11 @@ class QueryEngine:
     ) -> Dict:
         """
         Compara el sentimiento de múltiples empresas.
-        
+
         Args:
             tickers: Lista de tickers a comparar
             days_back: Días hacia atrás
-            
+
         Returns:
             Diccionario con comparación
         """
@@ -277,9 +277,15 @@ class QueryEngine:
         companies_data = []
 
         for ticker in tickers:
+            ticker_upper = ticker.upper()
+
+            # Obtener información de la empresa desde Neo4j
+            company = self.neo4j.get_company_by_ticker(ticker_upper)
+            company_name = company.get('name', ticker_upper) if company else ticker_upper
+
             # Obtener estadísticas actuales de cada empresa
             current_news = self.neo4j.get_current_news_by_company(
-                ticker=ticker.upper(),
+                ticker=ticker_upper,
                 days_back=days_back,
                 limit=50
             )
@@ -287,7 +293,8 @@ class QueryEngine:
             if current_news:
                 weighted = self._calculate_weighted_sentiment(current_news)
                 companies_data.append({
-                    "ticker": ticker.upper(),
+                    "ticker": ticker_upper,
+                    "name": company_name,
                     "total_news": len(current_news),
                     "global_sentiment": weighted['global_sentiment'],
                     "sentiment_score": weighted['global_sentiment_score'],
@@ -296,7 +303,8 @@ class QueryEngine:
                 })
             else:
                 companies_data.append({
-                    "ticker": ticker.upper(),
+                    "ticker": ticker_upper,
+                    "name": company_name,
                     "total_news": 0,
                     "global_sentiment": "neutral",
                     "sentiment_score": 0.0,
@@ -307,8 +315,18 @@ class QueryEngine:
         # Ordenar por sentiment_score descendente
         companies_data.sort(key=lambda x: x['sentiment_score'], reverse=True)
 
+        # Generar análisis comparativo con LLM
+        analysis = ""
+        if len(companies_data) >= 2:
+            try:
+                analysis = ollama_client.generate_comparison_analysis(companies_data)
+            except Exception as e:
+                logger.warning(f"No se pudo generar análisis comparativo: {e}")
+                analysis = ""
+
         return {
-            "companies": companies_data
+            "companies": companies_data,
+            "analysis": analysis
         }
     
     def get_top_companies(

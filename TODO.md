@@ -20,3 +20,4 @@
     - Al hacer el retrieval del contexto para analizar noticias nuevas, recuperar también eventos similares. Modificar la estructura del grafo tal y como se explica en el primer guión de este apartado, para crear tripletas con mayor información y sentido.
     - Adaptar los prompts a un modelo LLM de razonamiento profundo en caso de que se disponga de un hardware potente.
     - Que graph_rag_pipeline no ignore otro tipo de entidades como Company y Events (REESTRUCTURAR EL GRAFO DE CONOCIMIENTO).
+    - Mejorar la resolución de tickers y nombres de compañías en el grafo, para asegurar su veracidad.

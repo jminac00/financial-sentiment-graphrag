@@ -368,7 +368,7 @@ class AlphaVantageClient:
 1. **Configuración de Neo4j + APOC**: Variables de entorno conflictivas entre Docker y app
 2. **Compatibilidad de versiones LlamaIndex**: Requirió fijar versiones específicas
 3. **Optimización de prompts**: Muchas iteraciones para respuestas consistentes
-4. **Procesamiento inicial**: 6 horas de espera para ver resultados completos
+4. **Procesamiento inicial**: 32 horas de espera para ver resultados completos
 
 ### Lo que Haría Diferente
 

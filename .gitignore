@@ -47,6 +47,7 @@ cache/
 *.db
 .cache/
 .claude/
+TODO.md
 
 # Dependencies
 node_modules/

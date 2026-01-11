@@ -186,6 +186,8 @@ analyze_sentiment(text="Apple supera a Samsung", target_company="SSNLF") # → N
 
 ## Arquitectura de la Solución
 
+🏗️ **Ver guía completa:** [docs/arquitectura_tecnica.md](docs/arquitectura_tecnica.md)
+
 ### Diagrama de Alto Nivel
 
 ```
@@ -679,14 +681,6 @@ llama-index-graph-stores-neo4j==0.2.4
 - [ ] **Expansión a criptomonedas**: Adaptar para mercado crypto
 - [ ] **Versión SaaS**: Ofrecer como servicio con API
 
-### Mejoras Técnicas Pendientes
-
-Según `TODO.md`:
-- Eliminar prompts no utilizados
-- Actualizar `settings.py` eliminando configuraciones obsoletas
-- Añadir índice de Neo4j creado por embedding al schema
-- Revisar flujo de comandos CLI
-
 ---
 
 ## Referencias
@@ -696,12 +690,13 @@ Según `TODO.md`:
 1. **GraphRAG Paper** (Microsoft Research, 2024) - "From Local to Global: A Graph RAG Approach to Query-Focused Summarization"
 2. **FinBERT** - "FinBERT: Financial Sentiment Analysis with Pre-trained Language Models"
 3. **Loughran-McDonald Dictionary** - "When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks"
+4. **GraphRAG for Financial Sentiment Extraction** - "Combining LLM-Generated Knowledge Graphs with RAG for Financial Sentiment Extraction" - Nanyang Technological University, Singapore
 
 ### Documentación Técnica
 
 - [LlamaIndex Documentation](https://docs.llamaindex.ai/)
 - [Neo4j Documentation](https://neo4j.com/docs/)
-- [Ollama Documentation](https://github.com/ollama/ollama/blob/main/docs/)
+- [Ollama Documentation](https://docs.ollama.com/)
 - [Finnhub API Docs](https://finnhub.io/docs/api)
 
 ### Dataset

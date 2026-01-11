@@ -77,7 +77,7 @@ nano .env     # Linux/Mac
 **Variables críticas a configurar:**
 ```env
 FINNHUB_API_KEY=tu_api_key_de_finnhub
-NEO4J_PASSWORD=contraseña_segura_minimo_24_caracteres
+NEO4J_PASSWORD=contraseña_segura_minimo_24_caracteres    # Se genera automáticamente
 ```
 
 ### Paso 3: Iniciar Servicios Docker
@@ -135,7 +135,7 @@ Este proceso descarga aproximadamente 10GB de modelos:
 python scripts/process_initial_dataset.py --confirm
 ```
 
-**⚠️ IMPORTANTE**: Este proceso puede tardar **2-6 horas** dependiendo del hardware.
+**⚠️ IMPORTANTE**: Este proceso puede tardar hasta **32 horas** dependiendo del hardware. Se dispone del fichero backups/neo4j.dump el cual se puede importar, contiene el grafo de conocimiento con el dataset inicial ya procesado.
 
 El script:
 - Limpia la base de datos Neo4j
@@ -228,8 +228,10 @@ docker-compose up -d    main.py analyze      Leer explicación
 ### Antes de Cada Sesión
 
 1. **Verificar Docker**: Asegúrate de que Docker Desktop esté corriendo
-2. **Iniciar servicios**: `docker-compose up -d`
-3. **Activar entorno Python**: `venv\Scripts\activate`
+2. **Verificar Ollama**: Asegúrate de que Ollama esté corriendo.
+3. **Verificar Neo4j**: Asegúrate de que Neo4j esté corriendo.
+4. **Iniciar servicios**: `docker-compose up -d`
+5. **Activar entorno Python**: `venv\Scripts\activate`
 
 ---
 
@@ -324,15 +326,15 @@ python main.py graph-query "Resumen del sector tecnológico" --top-k 10
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────────────────────────────────────────────────┐
-│ Respuesta:                                                   │
-│                                                              │
+│ Respuesta:                                                  │
+│                                                             │
 │ Basándome en las noticias del grafo, el sentimiento hacia   │
 │ Apple es mayoritariamente positivo. Las noticias recientes  │
-│ destacan:                                                    │
+│ destacan:                                                   │
 │ - Resultados financieros sólidos en Q4 2024                 │
-│ - Ventas del iPhone 16 superando expectativas               │
+│ - Ventas del iPhone 17 superando expectativas               │
 │ - Crecimiento del 15% en servicios                          │
-│                                                              │
+│                                                             │
 │ Sin embargo, hay algunas preocupaciones sobre la            │
 │ competencia en el mercado chino.                            │
 └─────────────────────────────────────────────────────────────┘

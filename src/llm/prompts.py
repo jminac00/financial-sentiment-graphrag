@@ -221,29 +221,6 @@ Similarity score from 0.0 (completely different) to 1.0 (very similar).
 Return ONLY valid JSON, no additional text"""
 
 
-# Prompt para resumir múltiples noticias
-SUMMARIZATION_PROMPT = """Summarize the following collection of financial news into a coherent summary.
-
-News:
-{news_list}
-
-Provide a summary that:
-- Identifies the main companies/topics
-- Highlights key events
-- Notes overall sentiment trend
-- Is 2-3 sentences long
-
-Return a JSON object:
-{{
-    "summary": "Your summary here",
-    "key_companies": ["AAPL", "MSFT"],
-    "key_events": ["earnings", "product_launch"],
-    "overall_sentiment": "positive"
-}}
-
-Return ONLY valid JSON, no additional text"""
-
-
 # ===== PROMPTS PARA GRAPHRAG PIPELINE =====
 # Prompt para responder preguntas usando contexto del grafo
 GRAPHRAG_QUERY_PROMPT = """You are a financial question-answering system.

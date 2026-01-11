@@ -105,8 +105,8 @@ class EntityExtractor:
         if not self._finnhub:
             return company  # Sin cliente Finnhub, retornar sin validar
 
-        ticker = company.get("ticker", "").strip().upper()
-        name = company.get("name", "").strip()
+        ticker = (company.get("ticker") or "").strip().upper()
+        name = (company.get("name") or "").strip()
 
         # Clave de caché combinando ticker y nombre
         cache_key = f"{ticker}|{name}"
@@ -159,10 +159,10 @@ class EntityExtractor:
             if isinstance(company, str):
                 company = {"name": company, "ticker": "", "sector": "None"}
 
-            # Obtener valores
-            ticker = company.get("ticker", "")
-            name = company.get("name", "")
-            sector = company.get("sector", "Not Specified")
+            # Obtener valores (usar 'or' para manejar null del LLM)
+            ticker = company.get("ticker") or ""
+            name = company.get("name") or ""
+            sector = company.get("sector") or "Not Specified"
 
             # Si no hay ni ticker ni nombre, skip
             if not ticker and not name:
@@ -238,13 +238,13 @@ class EntityExtractor:
             if isinstance(event, str):
                 event = {"type": "general", "description": event}
             
-            event_type = event.get("type", "general").lower()
-            
+            event_type = (event.get("type") or "general").lower()
+
             # Validar tipo de evento
             if event_type not in valid_event_types:
                 event_type = "general"
-            
-            description = event.get("description", "").strip()
+
+            description = (event.get("description") or "").strip()
             
             if description:  # Solo agregar si hay descripción
                 validated.append({
@@ -266,8 +266,8 @@ class EntityExtractor:
         filtered = []
 
         for company in companies:
-            name = company.get("name", "").strip()
-            ticker = company.get("ticker", "").strip()
+            name = (company.get("name") or "").strip()
+            ticker = (company.get("ticker") or "").strip()
 
             name_in_text = False
             if name:

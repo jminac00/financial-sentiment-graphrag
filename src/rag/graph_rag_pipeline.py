@@ -206,7 +206,7 @@ class GraphRAGPipeline:
                     content = str(getattr(node, "text", ""))
 
                 reference_news.append({
-                    "text": content[:500],
+                    "text": content[:700],
                     "sentiment": metadata.get("sentiment"),
                     "similarity_score": node_with_score.score or 0.0,
                     "companies": metadata.get("companies", []),

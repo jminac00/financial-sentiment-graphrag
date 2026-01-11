@@ -15,6 +15,7 @@ from rich.panel import Panel
 
 from src.cli.commands import analyze_command, compare_command, report_command
 from src.rag.graph_rag_pipeline import query_graph_rag
+from src.config.settings import settings
 
 console = Console()
 
@@ -31,9 +32,11 @@ def cli():
 
 @cli.command()
 @click.option('--ticker', '-t', required=True, help='Símbolo de la empresa (ej: AAPL)')
-@click.option('--days', '-d', default=4, help='Días de histórico a analizar')
-def analyze(ticker: str, days: int):
+@click.option('--days', '-d', default=None, type=int, help='Días de histórico a analizar (default: NEWS_LOOKBACK_DAYS)')
+def analyze(ticker: str, days: int | None):
     """Analiza el sentimiento de una empresa específica."""
+    if days is None:
+        days = settings.NEWS_LOOKBACK_DAYS
     console.print(Panel(
         f"[bold cyan]Análisis de Sentimiento[/bold cyan]\n\n"
         f"Empresa: {ticker}\n"
@@ -99,15 +102,6 @@ def graph_query(prompt: str, top_k: int):
     elapsed_time = time.time() - start_time
     console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
 
-@cli.command()
-def interactive():
-    """Inicia el modo interactivo (chat)."""
-    console.print(Panel(
-        "[bold magenta]Modo Interactivo[/bold magenta]\n\n"
-        "Realiza consultas en lenguaje natural sobre sentimiento financiero.",
-        title="💬 Chat Interactivo"
-    ))
-    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
 
 @cli.command()
 @click.option('--action', type=click.Choice(['start', 'stop', 'status']), 
@@ -135,25 +129,6 @@ def setup():
         console.print("[red]Error en la configuración inicial[/red]")
         sys.exit(1)
 
-@cli.command()
-@click.option('--service', type=click.Choice(['neo4j', 'ollama', 'all']), 
-              default='all', help='Servicio a verificar')
-def health(service: str):
-    """Verifica el estado de los servicios."""
-    console.print(Panel(
-        f"[bold cyan]Verificando servicios: {service}[/bold cyan]",
-        title="🏥 Health Check"
-    ))
-    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
-
-@cli.command()
-def evaluate():
-    """Evalúa el modelo con datasets de prueba."""
-    console.print(Panel(
-        "[bold purple]Evaluación del Modelo[/bold purple]",
-        title="📈 Evaluación"
-    ))
-    console.print("[yellow]⚠ Funcionalidad en desarrollo...[/yellow]")
 
 def main():
     """Función principal."""

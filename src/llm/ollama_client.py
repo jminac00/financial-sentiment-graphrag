@@ -219,7 +219,7 @@ class OllamaClient:
         response = self._make_request(
             model=model,
             prompt=prompt,
-            temperature=0.2,  # Baja temperatura para análisis consistente
+            temperature=0.1,  # Baja temperatura para análisis consistente
             top_p=0.9,
             repeat_penalty=1.1,
             force_json=True  # Forzar JSON válido

@@ -114,6 +114,16 @@ class CypherQueries:
     RETURN count(n) > 0 as exists
     """
 
+    GET_NEWS_ID_BY_HASH = """
+    MATCH (n:News {hash: $news_hash})
+    RETURN n.id as news_id
+    """
+
+    CHECK_NEWS_MENTIONS_COMPANY = """
+    MATCH (n:News {id: $news_id})-[:MENTIONS]->(c:Company {ticker: $company_ticker})
+    RETURN count(*) > 0 as exists
+    """
+
     GET_COMPANIES_BY_SECTOR = """
     MATCH (c:Company {sector: $sector})
     RETURN c

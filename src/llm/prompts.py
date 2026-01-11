@@ -245,64 +245,34 @@ Return ONLY valid JSON, no additional text"""
 
 
 # ===== PROMPTS PARA GRAPHRAG PIPELINE =====
+# Prompt para responder preguntas usando contexto del grafo
+GRAPHRAG_QUERY_PROMPT = """You are a financial question-answering system.
 
-# Prompt para análisis GraphRAG con contexto histórico específico de empresa
-GRAPHRAG_HISTORICAL_ANALYSIS_PROMPT = """You are a financial sentiment analyst. Analyze the historical sentiment of {ticker} based on the provided context from our knowledge graph.
+Task:
+Answer the QUESTION using the provided CONTEXT as the primary source.
+If the context is incomplete or insufficient, you MAY use your own general
+financial knowledge to provide a best-effort answer.
+If you use general knowledge, keep the answer high-level and non-specific.
 
-HISTORICAL CONTEXT FROM KNOWLEDGE GRAPH:
+QUESTION:
+{question}
+
+CONTEXT:
 {context}
 
-INSTRUCTIONS:
-- Provide an overall sentiment assessment (positive/negative/neutral)
-- Identify the sentiment trend (improving/declining/stable)
-- Mention key events that impact sentiment
-- Give a brief recommendation
-- Be specific and base your response ONLY on the provided data
-- Keep your analysis under 150 words
-
-Provide your analysis:"""
-
-
-# Prompt general para GraphRAG pipeline - Query abierta
-GRAPHRAG_QUERY_PROMPT = """You are a financial assistant that answers questions using context from a knowledge graph.
-
-QUESTION: {question}
-
-CONTEXT FROM KNOWLEDGE GRAPH:
-{context}
-
-INSTRUCTIONS:
-- Answer the question based ONLY on the provided context
-- If the context is insufficient, clearly explain what information is missing
-- Be specific and cite relevant facts from the context
-- Use professional financial language
-- Keep your answer concise and focused
+STRICT RULES:
+- Prefer the provided context whenever it is relevant.
+- If context is sufficient, base the answer mainly on it.
+- If context is weak, incomplete, or partially relevant:
+  - Supplement the answer with your own general knowledge.
+  - Do NOT invent specific facts (numbers, dates, company actions) not supported by context.
+- If neither context nor general knowledge allow a reasonable answer, say so clearly.
+- Be concise, factual, and direct.
+- Do NOT explain your reasoning process.
+- Respond in the same language as the question.
+- Do NOT mention whether the information comes from context or from your own knowledge.
 
 ANSWER:"""
-
-
-# Función helper para construir prompts GraphRAG dinámicamente
-def build_graphrag_prompt(question: str, context: str, prompt_type: str = "general") -> str:
-    """
-    Construye un prompt GraphRAG dinámicamente.
-    
-    Args:
-        question: Pregunta del usuario
-        context: Contexto recuperado del grafo
-        prompt_type: Tipo de prompt ('general', 'historical', 'custom')
-        
-    Returns:
-        Prompt formateado
-    """
-    if prompt_type == "historical" and "{ticker}" in question:
-        # Extraer ticker de la pregunta si está presente
-        import re
-        ticker_match = re.search(r'\b[A-Z]{1,5}\b', question)
-        ticker = ticker_match.group(0) if ticker_match else "the company"
-        return GRAPHRAG_HISTORICAL_ANALYSIS_PROMPT.format(ticker=ticker, context=context)
-    else:
-        # Usar prompt general
-        return GRAPHRAG_QUERY_PROMPT.format(question=question, context=context)
 
 
 # Prompt para generar explicación del sentimiento global calculado

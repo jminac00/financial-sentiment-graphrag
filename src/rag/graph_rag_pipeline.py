@@ -14,7 +14,7 @@ from llama_index.graph_stores.neo4j import Neo4jGraphStore
 
 from src.config.settings import settings
 from src.llm.llamaindex_llm import get_llamaindex_models
-from src.llm.prompts import build_graphrag_prompt
+from src.llm.prompts import GRAPHRAG_QUERY_PROMPT
 from src.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -286,66 +286,46 @@ class GraphRAGPipeline:
         
         return context_text
 
-    def _query(self, question: str, top_k: int = DEFAULT_TOP_K, prompt_type: str = "general") -> Dict[str, Any]:
+    def _query(self, question: str, top_k: int = DEFAULT_TOP_K) -> Dict[str, Any]:
         """
-        Ejecuta consulta GraphRAG completa: recuperación → contexto → respuesta LLM.
-        
+        Ejecuta consulta GraphRAG: recuperación → contexto → respuesta LLM.
+
         Args:
             question: Pregunta del usuario
             top_k: Número de nodos a recuperar
-            prompt_type: Tipo de prompt a usar ('general' o 'historical')
-            
+
         Returns:
-            Diccionario con pregunta, contexto, respuesta y metadatos
+            Diccionario con answer y nodes_retrieved
         """
-        logger.info("")
-        logger.info("="*60)
-        logger.info("EJECUTANDO QUERY GRAPHRAG")
-        logger.info("="*60)
-        logger.info("Pregunta: %s", question)
-        logger.info("Top K: %d", top_k)
-        logger.info("Tipo de prompt: %s", prompt_type)
-        logger.info("")
-        
+        logger.info("Ejecutando query GraphRAG...")
+        logger.info("Pregunta: %s", question[:100])
+
         try:
-            # Paso 1: Recuperar subgrafos relevantes
-            logger.info("[1/3] Recuperando subgrafos...")
+            # 1. Recuperar nodos relevantes del grafo
+            logger.info("[1/3] Recuperando nodos del grafo...")
             nodes = self.retrieve_subgraph(question, top_k=top_k)
-            
-            # Paso 2: Construir contexto desde nodos
+            logger.info("Recuperados %d nodos", len(nodes))
+
+            # 2. Construir contexto desde nodos
             logger.info("[2/3] Construyendo contexto...")
             context_text = self.build_context(nodes)
+            logger.info("Preview del contexto: %s...", context_text[:800])
             
-            # Paso 3: Generar respuesta con LLM usando prompt centralizado
+            # 3. Generar respuesta con LLM
             logger.info("[3/3] Generando respuesta con LLM...")
-            prompt = build_graphrag_prompt(question, context_text, prompt_type=prompt_type)
-            
-            logger.debug("Prompt completo:\n%s", prompt)
-            
+            prompt = GRAPHRAG_QUERY_PROMPT.format(question=question, context=context_text)
             response = self.llm.complete(prompt)
             answer_text = getattr(response, "text", str(response)).strip()
-            
-            logger.info("✓ Respuesta generada: %d caracteres", len(answer_text))
-            logger.debug("Respuesta preview: %s...", answer_text[:150])
-            
-            # Resultado completo
-            result = {
-                "question": question,
-                "context": context_text,
+
+            logger.info("Query completada exitosamente")
+
+            return {
                 "answer": answer_text,
                 "nodes_retrieved": len(nodes),
-                "prompt_type": prompt_type,
             }
-            
-            logger.info("="*60)
-            logger.info("✓ QUERY GRAPHRAG COMPLETADA")
-            logger.info("="*60)
-            logger.info("")
-            
-            return result
-            
+
         except Exception as e:
-            logger.error("✗ Error ejecutando query GraphRAG: %s", e, exc_info=True)
+            logger.error("Error en query GraphRAG: %s", e)
             raise
 
     def _extract_node_content(self, node: Any) -> str:
@@ -424,18 +404,16 @@ def get_pipeline() -> GraphRAGPipeline:
     return _pipeline_instance
 
 
-def query_graph_rag(question: str, top_k: int = DEFAULT_TOP_K, prompt_type: str = "general") -> Dict[str, Any]:
+def query_graph_rag(question: str, top_k: int = DEFAULT_TOP_K) -> Dict[str, Any]:
     """
-    Función pública para ejecutar GraphRAG con Neo4j.
-    Usa singleton para evitar reinicializar el pipeline en cada query.
-    
+    Ejecuta una consulta GraphRAG.
+
     Args:
         question: Pregunta del usuario
         top_k: Número de nodos a recuperar
-        prompt_type: Tipo de prompt ('general' o 'historical')
-        
+
     Returns:
-        Diccionario con resultado de la query
+        Diccionario con 'answer' y 'nodes_retrieved'
     """
     pipeline = get_pipeline()
-    return pipeline._query(question, top_k=top_k, prompt_type=prompt_type)
+    return pipeline._query(question, top_k=top_k)

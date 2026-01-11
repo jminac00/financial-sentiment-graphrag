@@ -136,6 +136,21 @@ class NewsProcessor:
                 {"news_hash": news_hash}
             )
             if result and result[0].get('exists', False):
+                # La noticia ya existe, pero intentar vincular con la empresa actual
+                # (MERGE no duplica si ya existe, MATCH falla silenciosamente si Company no existe)
+                news_id_result = self.neo4j.execute_query(
+                    CypherQueries.GET_NEWS_ID_BY_HASH,
+                    {"news_hash": news_hash}
+                )
+                if news_id_result:
+                    existing_news_id = news_id_result[0].get('news_id')
+                    if existing_news_id:
+                        self.neo4j.link_news_to_company(
+                            news_id=existing_news_id,
+                            company_ticker=ticker.upper(),
+                            context=text[:200]
+                        )
+
                 logger.info(f"⏭️  Noticia {idx}/{total} ya existe, saltando: {headline[:50]}...")
                 return {'skipped': True}
 

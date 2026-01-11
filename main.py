@@ -73,34 +73,34 @@ def compare(tickers):
         return
     compare_command(list(tickers))
 
-# TODO: Revisar y optimizar el workflow de este comando graph-query
 @cli.command(name="graph-query")
-@click.argument("prompt")
+@click.argument("question")
 @click.option('--top-k', '-k', default=6, show_default=True,
-              help='Número de nodos del grafo a recuperar')
-def graph_query(prompt: str, top_k: int):
-    """Consulta el GraphRAG con un prompt en lenguaje natural.
+              help='Numero de nodos del grafo a recuperar')
+def graph_query(question: str, top_k: int):
+    """Consulta el grafo de conocimiento con una pregunta en lenguaje natural.
 
-    Ejemplo: python main.py graph-query "¿Cuál es el sentimiento sobre Apple en la última semana?"
+    Ejemplo: python main.py graph-query "Cual es el sentimiento sobre Apple?"
     """
     start_time = time.time()
 
     console.print(Panel(
-        f"[bold cyan]Consulta GraphRAG[/bold cyan]\n\n"
-        f"Pregunta: {prompt}",
-        title="❓ Graph Query"
+        f"[bold]{question}[/bold]",
+        title="Pregunta",
+        border_style="cyan"
     ))
-    result = query_graph_rag(prompt, top_k=top_k)
+
+    result = query_graph_rag(question, top_k=top_k)
     answer = result.get("answer", "No se obtuvo respuesta.").strip()
     nodes_retrieved = result.get("nodes_retrieved", 0)
-    console.print(Panel(
-        f"[bold green]Respuesta[/bold green]\n\n{answer}",
-        title="💡 Respuesta"
-    ))
-    console.print(f"[dim]Nodos recuperados: {nodes_retrieved}[/dim]")
-
     elapsed_time = time.time() - start_time
-    console.print(f"[dim]⏱ Tiempo de ejecucion: {elapsed_time:.2f} segundos[/dim]")
+
+    console.print(Panel(
+        answer,
+        title="Respuesta",
+        border_style="green"
+    ))
+    console.print(f"[dim]Nodos: {nodes_retrieved} | Tiempo: {elapsed_time:.2f}s[/dim]")
 
 
 @cli.command()

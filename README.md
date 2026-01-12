@@ -2,7 +2,7 @@
 
 **Sistema de Análisis de Sentimiento Financiero basado en GraphRAG**
 
-> Trabajo de Fin de Grado / Proyecto Académico  
+> Proyecto Académico  
 > Autor: Javier Miñambres Calvo  
 > Licencia: MIT
 

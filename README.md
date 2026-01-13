@@ -2,7 +2,7 @@
 
 **Sistema de Análisis de Sentimiento Financiero basado en GraphRAG**
 
-> Proyecto Académico  
+> Proyecto Final de Sistemas de Información de Gestión y Business Intelligence
 > Autor: Javier Miñambres Calvo  
 > Licencia: MIT
 
